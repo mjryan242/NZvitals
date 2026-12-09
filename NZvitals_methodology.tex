@@ -1,0 +1,412 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage[round,authoryear]{natbib}
+\usepackage{bm}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage[hidelinks]{hyperref}
+\usepackage{microtype}
+
+\newcommand{\iso}{i}
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\R}{\mathbb{R}}
+\newcommand{\prob}{\mathbb{P}}
+\newcommand{\gdp}{\mathrm{GDP}}
+
+\title{\textbf{NZvitals: Methodology}\\[2pt]
+\large Quantile ``at-risk'' models and the output-gap construction}
+\author{}
+\date{\today}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+\noindent
+This note documents the methodology behind two components of the NZvitals
+toolkit: (i) a family of panel \emph{at-risk} models that produce predictive
+densities and tail probabilities for New Zealand growth, inflation and the fiscal
+position, and (ii) the \emph{output-gap} construction, a Beveridge--Nelson gap on
+current GDP combined, at the revision-prone recent end, with an
+unemployment-implied gap. The description follows the reference implementation in
+the \texttt{at\_risk\_modelling} and \texttt{web\_charts} bundles.
+\end{abstract}
+
+\tableofcontents
+
+%======================================================================
+\part*{Part I --- Quantile ``at-risk'' models}
+\addcontentsline{toc}{section}{Part I --- Quantile ``at-risk'' models}
+%======================================================================
+
+\section{Overview}
+
+For a target variable $y$ (real GDP growth, CPI inflation, the fiscal balance or
+gross debt), the at-risk framework estimates the \emph{conditional distribution}
+of $y$ at horizon $h$ given information today, and reads risk statistics off it.
+The pipeline has four stages, following the Growth-at-Risk literature
+\citep{ABG2019,IMF18180}:
+\begin{enumerate}[nosep]
+  \item estimate a set of conditional \emph{quantiles} of $y_{t+h}$ by panel
+        quantile regression on a cross-country peer panel;
+  \item smooth those quantiles into a continuous predictive density by fitting
+        Azzalini's skew-$t$;
+  \item evaluate the density at the New Zealand forecast origin to obtain
+        at-risk quantiles and threshold probabilities, with block-bootstrap bands;
+  \item where the policy target is a New Zealand Treasury aggregate that is not in
+        the peer panel, map the panel forecast onto it through a \emph{bridge}
+        regression.
+\end{enumerate}
+
+\section{Data and panel}
+
+Estimation uses the annual Global Macro Database (GMD), pinned to a fixed release
+for reproducibility. The panel is New Zealand plus 17 advanced small-open-economy
+peers,
+\[
+\{\text{NZL, AUS, CAN, NOR, SWE, DNK, FIN, GBR, IRL, CHE, NLD, USA, ISL, ISR, KOR, CHL, AUT, BEL}\}.
+\]
+GMD appends IMF/WEO \emph{projections} beyond the last actual year
+($\bar{T}=2025$ for the pinned release). These are excluded from estimation: a
+training pair $(\iso,t)$ is used only if its \emph{outcome} year satisfies
+$t+h\le\bar{T}$, so no peer projection enters the fit. The latest observed row is
+still retained as the forecast origin.
+
+\subsection{Derived predictors}
+All models condition on transforms of the raw series, constructed per country in
+calendar order. With $\Delta\log$ denoting the 100$\times$ first difference of
+logs,
+\begin{align*}
+g^{rGDP}_{\iso t} &= 100\,\Delta\log \mathrm{rGDP}_{\iso t}, &
+\text{term spread}_{\iso t} &= \mathrm{ltrate}_{\iso t}-\mathrm{srate}_{\iso t},\\
+\text{real srate}_{\iso t} &= \mathrm{srate}_{\iso t}-\mathrm{infl}_{\iso t}, &
+r\!-\!g_{\iso t} &= \mathrm{ltrate}_{\iso t}-g^{nGDP}_{\iso t},
+\end{align*}
+where the short rate coalesces the short-term and policy rates. The fiscal
+transforms follow GMD's sign convention: $\mathrm{govdef\_GDP}$ is a
+\emph{balance} ($+$ = surplus), so we define the deficit
+$\mathrm{def\_gdp}=-\mathrm{govdef\_GDP}$ (a large deficit is a large positive
+number whose risk sits in the upper tail), the balance
+$\mathrm{bal\_gdp}=\mathrm{govdef\_GDP}$, and gross debt
+$\mathrm{debt\_gdp}=\mathrm{govdebt\_GDP}$.
+
+\subsection{Targets and horizons}
+Let $m$ index a model with target column $y^{(m)}$ and predictor set
+$\bm{x}^{(m)}$. The $h$-ahead dependent variable is aggregated according to the
+nature of the target:
+\[
+y^{(m)}_{\text{lead},\iso t}=
+\begin{cases}
+\dfrac{1}{h}\sum_{k=1}^{h} y^{(m)}_{\iso,t+k}, & \text{\emph{flows} (growth, inflation): } \texttt{agg = mean},\\[2ex]
+y^{(m)}_{\iso,t+h}, & \text{\emph{stocks} (deficit, debt): } \texttt{agg = level}.
+\end{cases}
+\]
+The four annual specifications are summarised in Table~\ref{tab:models}; horizons
+$h=1,\dots,H$ are run separately (the core annual models use $H=2$; the fiscal
+application extends to $H=4$).
+
+\begin{table}[h]
+\centering
+\small
+\begin{tabular}{@{}llll@{}}
+\toprule
+Model & Target & At-risk tail & Predictors $\bm{x}^{(m)}_{\iso t}$ \\
+\midrule
+Growth-at-Risk    & $g^{rGDP}$ (mean)  & lower & $g^{rGDP}$, term spread, real srate, $g^{rHPI}$, $g^{REER}$\\
+Inflation-at-Risk & infl (mean)        & upper & infl, $g^{rGDP}$, unemp, $g^{REER}$, real $M$\\
+Deficit-at-Risk   & def\_gdp (level)   & upper & def\_gdp, debt\_gdp, $g^{rGDP}$, unemp, infl, ltrate\\
+Debt-at-Risk      & debt\_gdp (level)  & upper & debt\_gdp, def\_gdp, $r\!-\!g$, $g^{rGDP}$, infl\\
+\bottomrule
+\end{tabular}
+\caption{At-risk model specifications. ``Tail'' is the direction of the adverse
+outcome; the reported \emph{threshold probability} can point the other way
+(Section~\ref{sec:atrisk}).}
+\label{tab:models}
+\end{table}
+
+\section{Panel quantile regression}
+
+For quantile level $\tau\in(0,1)$ the conditional quantile is modelled as linear
+in the predictors with a country location effect,
+\begin{equation}
+Q_{y_{\text{lead}}}\!\left(\tau \mid \bm{x}_{\iso t},\,\iso\right)
+   = \alpha_{\iso} + \bm{x}_{\iso t}^{\prime}\bm{\beta}(\tau),
+\label{eq:qr}
+\end{equation}
+estimated on the pooled training panel. The primary estimator is the
+\citet{Canay2011} two-step fixed-effects estimator:
+\begin{enumerate}[nosep]
+  \item \textbf{Location step.} Estimate the country effects $\hat\alpha_\iso$ by
+        a within (fixed-effects) mean regression of $y_{\text{lead}}$ on
+        $\bm{x}$.
+  \item \textbf{Quantile step.} Form $\tilde y_{\iso t}=y_{\text{lead},\iso t}-\hat\alpha_\iso$
+        and run an ordinary \citet{KoenkerBassett1978} quantile regression of
+        $\tilde y$ on $\bm{x}$ over the whole $\tau$-grid,
+        \[
+        \hat{\bm{\beta}}(\tau)=\arg\min_{\bm\beta}\sum_{\iso,t}
+          \rho_\tau\!\left(\tilde y_{\iso t}-\bm{x}_{\iso t}'\bm\beta\right),
+        \qquad \rho_\tau(u)=u\big(\tau-\mathbf{1}\{u<0\}\big).
+        \]
+\end{enumerate}
+The linear programmes are solved by the Frisch--Newton interior-point method
+(numerically robust on repeated refits). The fitted New Zealand quantiles at a
+predictor row $\bm{x}_0$ are
+$\hat Q(\tau\mid\bm{x}_0)=\hat\alpha_{\mathrm{NZL}}+\bm{x}_0'\hat{\bm\beta}(\tau)$.
+The grid is $\tau\in\{0.05,0.10,0.25,0.50,0.75,0.90,0.95\}$.
+
+Two alternative estimators are available as robustness checks: a pooled quantile
+regression with country \emph{dummies}, and the \citet{MMQR2019} location--scale
+MM-QR, in which
+$Q_y(\tau\mid\bm{x},\iso)=(\alpha_\iso+\delta_\iso\,q(\tau))+\bm{x}'(\bm\beta+\bm\gamma\,q(\tau))$
+with scale $(\delta_\iso+\bm{x}'\bm\gamma)>0$ and $q(\tau)$ the empirical
+$\tau$-quantile of the standardised residuals.
+
+\paragraph{Non-crossing.}
+Estimated quantiles can cross in finite samples. Before any density is fitted the
+predicted NZ quantiles are made monotone by the rearrangement of
+\citet{CFG2010}, i.e.\ sorted into non-decreasing order.
+
+\section{Skew-\texorpdfstring{$t$}{t} predictive density}
+
+The rearranged quantiles $\{\hat Q(\tau_j)\}$ are smoothed into a continuous
+density by fitting Azzalini's four-parameter skew-$t$, following
+\citet{ABG2019}. The skew-$t$ has location $\xi$, scale $\omega>0$, slant
+$\alpha$ and degrees of freedom $\nu>1$ (the lower bound keeps the mean defined);
+these pin down the first four moments of the predictive distribution. The
+parameters are chosen by nonlinear least squares between the skew-$t$ quantile
+function $Q^{st}$ and the target quantiles,
+\begin{equation}
+(\hat\xi,\hat\omega,\hat\alpha,\hat\nu)
+ = \arg\min_{\xi,\omega,\alpha,\nu}\;
+   \sum_{\tau\in\mathcal{T}_{\text{fit}}}
+   \Big(Q^{st}(\tau;\xi,\omega,\alpha,\nu)-\hat Q(\tau)\Big)^2 ,
+\label{eq:skewt}
+\end{equation}
+optimised by Nelder--Mead from a small multi-start grid over $(\alpha,\nu)$ to
+avoid local minima, with $\omega$ and $\nu$ transformed to enforce their
+constraints. Following \citeauthor{ABG2019}, the fit targets the four outer
+quantiles $\mathcal{T}_{\text{fit}}=\{0.05,0.25,0.75,0.95\}$; the resulting
+density interpolates the interior quantiles.
+
+\section{At-risk statistics and threshold probabilities}\label{sec:atrisk}
+
+Let $f(\cdot)$ and $F(\cdot)$ be the fitted skew-$t$ density and CDF at the NZ
+origin. The reported statistics are
+\begin{align}
+\text{median} &= Q^{st}(0.5), \\
+\text{at-risk level} &= Q^{st}(\alpha^\ast),\quad
+  \alpha^\ast=\begin{cases}0.05 & \text{lower-tail models (growth)}\\ 0.95 & \text{upper-tail models (inflation, deficit, debt),}\end{cases}\\
+\text{threshold prob.} &=
+  \begin{cases} F(c) & \text{\texttt{prob\_dir = below}}\\ 1-F(c) & \text{\texttt{prob\_dir = above},}\end{cases}
+\end{align}
+for a policy threshold $c$. The probability direction defaults to the adverse
+tail but can be set independently of it: for example, the fiscal balance is a
+lower-tail risk, yet the headline number reported is the probability of a
+\emph{surplus}, $\prob(\text{balance}>0)$, an upper-tail probability. The model
+thresholds are: growth $\prob(g<0)$; inflation $\prob(\text{infl}>3\%)$ (the top
+of the RBNZ target band); and the fiscal thresholds described in
+Section~\ref{sec:bridge}. An expected-shortfall helper (the mean of the density
+beyond the at-risk quantile) is also available by numerical integration.
+
+\paragraph{The forecast origin.}
+The NZ origin is the most recent year $\le \bar T_{\mathrm{NZ}}$ at which all of a
+model's predictors are observed. A separate cap $\bar T_{\mathrm{NZ}}$ (distinct
+from the training cap $\bar T$) lets the New Zealand origin advance ahead of the
+GMD release when an official override of NZ's latest figures is supplied, while
+training still stops at genuine actuals. Override level series (real/nominal GDP)
+are multiplicatively chain-spliced onto the GMD scale at the latest overlapping
+actual year, so only the year-on-year growth supplied matters.
+
+\section{Uncertainty: within-country block bootstrap}
+
+Sampling uncertainty in the headline at-risk quantile is quantified by a
+within-country block bootstrap. For each replication $r=1,\dots,R$ and each
+country, contiguous time blocks of width $b$ years are resampled with replacement
+to the original length; the full estimator is refitted on the resampled panel and
+the NZ at-risk quantile re-predicted. The reported band is the 5th--95th
+percentile of $\{Q^{st}_{(r)}(\alpha^\ast)\}_{r}$ across replications. The
+reference configuration is $R=500$, $b=4$.
+
+\section{Treasury-measure bridges}\label{sec:bridge}
+
+Two headline fiscal probabilities target New Zealand Treasury aggregates that are
+\emph{not} in the GMD peer panel: Total Crown OBEGAL (an operating balance) and
+Core Crown Net Debt (CCND, a net measure, distinct from GMD gross debt). The
+panel forecasts the GMD series it does contain --- the general-government balance
+$\mathrm{govdef}$ and gross debt $\mathrm{gross}$ --- and each forecast is mapped
+onto the Treasury measure through a linear \emph{bridge} estimated on the
+historical overlap of actual years:
+\begin{equation}
+\mathrm{OBEGAL}_t = a + b\,\mathrm{govdef}_t + \varepsilon_t,\qquad
+\mathrm{CCND}_t   = a' + b'\,\mathrm{gross}_t + \varepsilon'_t,
+\qquad \varepsilon \sim (0,\sigma^2).
+\label{eq:bridge}
+\end{equation}
+The bridge is fit by OLS (estimated overlaps: OBEGAL 1994--2025, $R^2\approx0.74$;
+CCND 2005--2025, $R^2\approx0.92$). The probability is then computed by Monte
+Carlo so that it carries \emph{both} the model's forecast uncertainty and the
+bridge's prediction uncertainty. For OBEGAL, with $N$ draws:
+\begin{enumerate}[nosep]
+  \item draw $\mathrm{def}^{(s)}\sim$ skew-$t$ (the fitted deficit density),
+        $s=1,\dots,N$, and set $\mathrm{govdef}^{(s)}=-\mathrm{def}^{(s)}$;
+  \item form the bridge predictive mean $\mu^{(s)}=a+b\,\mathrm{govdef}^{(s)}$ and
+        the prediction standard deviation
+        \[
+        \sigma^{(s)}_{\text{pred}}
+          =\sigma\sqrt{\,1+\tfrac{1}{n}+\dfrac{(\mathrm{govdef}^{(s)}-\bar x)^2}{S_{xx}}\,},
+        \]
+        with $n$, $\bar x$, $S_{xx}$ from the bridge sample;
+  \item draw $\mathrm{OBEGAL}^{(s)}\sim \mathcal{N}\!\big(\mu^{(s)},(\sigma^{(s)}_{\text{pred}})^2\big)$;
+  \item report $\prob(\mathrm{OBEGAL}>0)\approx \tfrac{1}{N}\sum_s \mathbf 1\{\mathrm{OBEGAL}^{(s)}>0\}$
+        --- the probability of an operating \emph{surplus}.
+\end{enumerate}
+The CCND probability $\prob(\mathrm{CCND}<40\%)$ is computed identically from the
+gross-debt density through its bridge. Reported quantile \emph{levels} (median,
+at-risk) are translated through the deterministic point map implied by
+\eqref{eq:bridge}. The Monte Carlo is seeded, so all figures are reproducible.
+The peer regressions and the model configuration are untouched by this step; the
+translation is confined to the fiscal driver.
+
+%======================================================================
+\part*{Part II --- Output-gap construction}
+\addcontentsline{toc}{section}{Part II --- Output-gap construction}
+%======================================================================
+
+\section{Data and objects}
+
+The output-gap chart uses two quarterly Stats NZ series downloaded at run time
+from the public release CSVs (no API key): real production GDP (chain volume,
+seasonally adjusted) and the seasonally adjusted unemployment rate. Write
+$y_t = 100\log(\mathrm{rGDP}_t)$. The construction produces three series --- a
+Beveridge--Nelson gap on current GDP, an unemployment-implied gap, and a
+composite of the two --- plus a potential-growth series.
+
+\section{Beveridge--Nelson gap}
+
+The cyclical component of $y_t$ is estimated with the Beveridge--Nelson filter of
+\citet{KMW2018}. The Beveridge--Nelson \citep{BN1981} trend is the long-horizon
+conditional expectation of the series net of deterministic drift, and the gap is
+the negative of the forecastable momentum in output growth:
+\[
+c_t \;=\; -\sum_{k=1}^{\infty}\E_t\big[\Delta y_{t+k}-\mathbb{E}\,\Delta y\big].
+\]
+KMW operationalise this from an AR($p$) fit to the \emph{growth rate}
+$\Delta y_t$ under a high \emph{signal-to-noise ratio} $\delta$ --- the share of
+output-growth variance attributable to the trend --- which delivers a gap with
+the intuitive amplitude and reliability properties they document. In the
+reference configuration $\delta$ is chosen automatically (the data-driven
+``maximum-amplitude'' selection), with dynamic demeaning and the iterative
+Beveridge--Nelson refinement. The resulting cycle $c_t$ (in percent) is the
+\emph{GDP-only output gap}.
+
+\subsection{Potential output and potential growth}
+Potential output is the level implied by removing the gap,
+$Y^\ast_t = Y_t\,\exp(-c_t/100)$. Potential GDP growth is reported as the annual
+average of $Y^\ast$ over complete calendar years, expressed as a year-on-year
+percentage change,
+\[
+\text{pot.\ growth}_y
+  = 100\left(\frac{\overline{Y^\ast}_{y}}{\overline{Y^\ast}_{y-1}}-1\right),
+\qquad \overline{Y^\ast}_{y}=\tfrac14\!\!\sum_{q\in y} Y^\ast_{q}.
+\]
+
+\section{Unemployment-implied (revision-robust) gap}
+
+GDP is revised for years after first release, so the \emph{recent} end of any
+GDP-based gap is its least reliable part. The unemployment rate, by contrast, is
+essentially not revised. The unemployment-implied gap exploits the historical
+relationship between the two to estimate where the recent GDP gap is likely to
+settle once GDP is revised.
+
+\paragraph{NAIRU and the unemployment gap.}
+A slow structural NAIRU $u^\ast_t$ is extracted as a Hodrick--Prescott trend of
+the unemployment rate with a large smoothing parameter $\lambda=25{,}600$, giving
+the unemployment gap $\widetilde u_t = u_t - u^\ast_t$.
+
+\paragraph{Okun mapping.}
+Let $\overline{c}_t$ be the trailing four-quarter mean of the BN gap (the raw gap
+is too noisy to carry the sign). Over the estimation sample (from 2001) the lead
+$k^\ast$ that most strongly (most negatively) correlates the smoothed gap with
+the \emph{future} unemployment gap is selected,
+\[
+k^\ast=\arg\min_{k\in\{0,\dots,4\}}\;\mathrm{corr}\!\left(\overline{c}_t,\ \widetilde u_{t+k}\right),
+\]
+reflecting that the output gap slightly leads the unemployment cycle. The mapping
+is the OLS fit
+\[
+\overline{c}_t = \beta_0 + \beta_1\,\widetilde u_{t+k^\ast} + e_t,\qquad \beta_1<0,
+\]
+and the \emph{implied gap} applies it to the (unrevised) unemployment gap at every
+date, $\widehat c^{\,\mathrm{impl}}_t = \beta_0 + \beta_1\,\widetilde u_{t+k^\ast}$.
+Because unemployment is timelier than GDP, the lead still covers the most recent
+quarters; the implied value is carried forward across any terminal gap.
+
+\section{Composite gap}
+
+The published series is the BN gap in history, handed off to the implied gap over
+the last $K$ quarters so that the revision-prone recent end weights the
+revision-robust unemployment signal most. With the anchor at the latest
+current-GDP quarter and $j$ the number of quarters before the anchor, the weight
+on the implied gap is geometric,
+\[
+w_j=\begin{cases}
+1, & j\le 0 \ \ (\text{the anchor: pure implied}),\\[2pt]
+\dfrac{\rho^{\,j}-\rho^{K}}{1-\rho^{K}}, & 0<j<K,\\[6pt]
+0, & j\ge K \ \ (\text{history: pure BN}),
+\end{cases}
+\qquad
+\widehat c^{\,\mathrm{comp}}_t = (1-w_j)\,c_t + w_j\,\widehat c^{\,\mathrm{impl}}_t ,
+\]
+normalised so the join ($j=K$) is pure BN and the latest quarter is pure implied.
+The reference configuration is $K=8$ quarters (two years) and decay $\rho=0.9$.
+The composite ends where current GDP ends. Plots clip the visible $y$-axis for
+readability without dropping observations.
+
+%----------------------------------------------------------------------
+\begin{thebibliography}{99}
+\small
+
+\bibitem[Adrian et al.(2019)]{ABG2019}
+Adrian, T., Boyarchenko, N., Giannone, D. (2019). Vulnerable Growth.
+\emph{American Economic Review} 109(4), 1263--1289.
+
+\bibitem[Adrian et al.(2018)]{IMF18180}
+Adrian, T., et al. (2018). The Term Structure of Growth-at-Risk.
+\emph{IMF Working Paper} WP/18/180.
+
+\bibitem[Azzalini \& Capitanio(2003)]{Azzalini2003}
+Azzalini, A., Capitanio, A. (2003). Distributions generated by perturbation of
+symmetry with emphasis on a multivariate skew $t$-distribution.
+\emph{JRSS B} 65(2), 367--389.
+
+\bibitem[Beveridge \& Nelson(1981)]{BN1981}
+Beveridge, S., Nelson, C.R. (1981). A new approach to decomposition of economic
+time series into permanent and transitory components.
+\emph{Journal of Monetary Economics} 7(2), 151--174.
+
+\bibitem[Canay(2011)]{Canay2011}
+Canay, I.A. (2011). A simple approach to quantile regression for panel data.
+\emph{The Econometrics Journal} 14(3), 368--386.
+
+\bibitem[Chernozhukov et al.(2010)]{CFG2010}
+Chernozhukov, V., Fern\'andez-Val, I., Galichon, A. (2010). Quantile and
+probability curves without crossing. \emph{Econometrica} 78(3), 1093--1125.
+
+\bibitem[Kamber et al.(2018)]{KMW2018}
+Kamber, G., Morley, J., Wong, B. (2018). Intuitive and Reliable Estimates of the
+Output Gap from a Beveridge--Nelson Filter.
+\emph{Review of Economics and Statistics} 100(3), 550--566.
+
+\bibitem[Koenker \& Bassett(1978)]{KoenkerBassett1978}
+Koenker, R., Bassett, G. (1978). Regression Quantiles.
+\emph{Econometrica} 46(1), 33--50.
+
+\bibitem[Machado \& Santos Silva(2019)]{MMQR2019}
+Machado, J.A.F., Santos Silva, J.M.C. (2019). Quantiles via moments.
+\emph{Journal of Econometrics} 213(1), 145--173.
+
+\end{thebibliography}
+
+\end{document}
