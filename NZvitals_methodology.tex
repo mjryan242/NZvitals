@@ -425,6 +425,38 @@ The reference configuration is $K=8$ quarters (two years) and decay $\rho=0.9$.
 The composite ends where current GDP ends. Plots clip the visible $y$-axis for
 readability without dropping observations.
 
+%======================================================================
+\appendix
+\addcontentsline{toc}{section}{Appendix A --- Estimated quantile-regression slopes}
+\section*{Appendix A --- Estimated quantile-regression slopes}
+%======================================================================
+
+The tables below report the fitted panel quantile-regression slopes
+$\hat{\bm\beta}(\tau)$ for each model at the one-step horizon ($h=1$), estimated
+by the \citet{Canay2011} two-step FE estimator on the frozen cache panel
+(the panel quantile regression of Part~I). They are the object the forecast is
+built from: the NZ
+predictive quantiles are $\hat\alpha_{\mathrm{NZL}}+\bm{x}_0'\hat{\bm\beta}(\tau)$,
+so these slopes show how each conditioning variable shifts the \emph{whole}
+predictive distribution, quantile by quantile. How to read them:
+\begin{itemize}[nosep]
+  \item Country fixed effects are removed in the location step, so each slope is a
+        \emph{within-country} effect; the intercept is absorbed and omitted.
+  \item A slope that varies across $\tau$ is a variable acting on the \emph{shape}
+        of the distribution, not just its centre --- that tail-vs-centre
+        difference is precisely the at-risk signal. The \textbf{bold} column is
+        the adverse tail used for the headline statistic.
+  \item Predictors are on different scales, so raw slopes are not directly
+        comparable. The \texttt{SD} column is the predictor's standard deviation
+        in the training panel; $|\hat\beta(\tau)|\times\mathrm{SD}$ measures the
+        effect of a one-standard-deviation move and ranks economic importance.
+  \item These are point estimates. Sampling uncertainty on the headline statistic
+        is given by the within-country block bootstrap (Part~I); per-coefficient
+        standard errors are not reported here.
+\end{itemize}
+
+\input{methodology_appendix_tables}
+
 %----------------------------------------------------------------------
 \begin{thebibliography}{99}
 \small
