@@ -76,8 +76,9 @@ still retained as the forecast origin.
 
 \subsection{Derived predictors}
 All models condition on transforms of the raw series, constructed per country in
-calendar order. With $\Delta\log$ denoting the 100$\times$ first difference of
-logs,
+calendar order. With $\Delta\log x_t \equiv \log x_t-\log x_{t-1}$ the
+(unscaled) first difference of logs, so that each $100\,\Delta\log$ below is a
+percentage change,
 \begin{align*}
 g^{rGDP}_{\iso t} &= 100\,\Delta\log \mathrm{rGDP}_{\iso t}, &
 \text{term spread}_{\iso t} &= \mathrm{ltrate}_{\iso t}-\mathrm{srate}_{\iso t},\\
@@ -173,8 +174,10 @@ predicted NZ quantiles are made monotone by the rearrangement of
 The rearranged quantiles $\{\hat Q(\tau_j)\}$ are smoothed into a continuous
 density by fitting Azzalini's four-parameter skew-$t$, following
 \citet{ABG2019}. The skew-$t$ has location $\xi$, scale $\omega>0$, slant
-$\alpha$ and degrees of freedom $\nu>1$ (the lower bound keeps the mean defined);
-these pin down the first four moments of the predictive distribution. The
+$\alpha$ and degrees of freedom $\nu>1$; together they determine the predictive
+distribution. Its moments exist only for large enough $\nu$: the mean requires
+$\nu>1$ (the role of the lower bound), the variance $\nu>2$, and skewness and
+kurtosis $\nu>3$ and $\nu>4$ respectively. The
 parameters are chosen by nonlinear least squares between the skew-$t$ quantile
 function $Q^{st}$ and the target quantiles,
 \begin{equation}
@@ -215,9 +218,17 @@ The NZ origin is the most recent year $\le \bar T_{\mathrm{NZ}}$ at which all of
 model's predictors are observed. A separate cap $\bar T_{\mathrm{NZ}}$ (distinct
 from the training cap $\bar T$) lets the New Zealand origin advance ahead of the
 GMD release when an official override of NZ's latest figures is supplied, while
-training still stops at genuine actuals. Override level series (real/nominal GDP)
-are multiplicatively chain-spliced onto the GMD scale at the latest overlapping
-actual year, so only the year-on-year growth supplied matters.
+training still stops at genuine actuals. The override enters only the prediction
+origin: the training panel and both fiscal bridges (Section~\ref{sec:bridge}) are
+built from the cached actuals alone, so no in-sample NZ row or bridge-overlap year
+is altered by it, and the origin advances past $\bar T$ only for years at which
+\emph{all} of a model's required inputs are present. Override level series
+(real/nominal GDP) are multiplicatively chain-spliced onto the GMD scale at the
+latest overlapping actual year, so only the year-on-year growth supplied matters.
+The shipped 2026 origin combines June-year macro inputs (the fiscal year ended
+June) with the earlier calendar-year rows; because the bridge joins actuals by
+year label, this single boundary is a known basis mismatch rather than a clean
+calendar series.
 
 \section{Uncertainty: within-country block bootstrap}
 
@@ -225,9 +236,14 @@ Sampling uncertainty in the headline at-risk quantile is quantified by a
 within-country block bootstrap. For each replication $r=1,\dots,R$ and each
 country, contiguous time blocks of width $b$ years are resampled with replacement
 to the original length; the full estimator is refitted on the resampled panel and
-the NZ at-risk quantile re-predicted. The reported band is the 5th--95th
+the NZ at-risk quantile re-predicted. Each replication is smoothed by its own
+skew-$t$ fit and contributes that fit's at-risk quantile, so the band and the
+headline point refer to the same object; the reported band is the 5th--95th
 percentile of $\{Q^{st}_{(r)}(\alpha^\ast)\}_{r}$ across replications. The
-reference configuration is $R=500$, $b=4$.
+reference configuration is $R=500$, $b=4$. These bands accompany the annual
+growth and fiscal at-risk statistics; the quarterly inflation chart
+(Section~\ref{sec:infl-q}) reports threshold probabilities only, without
+bootstrap bands.
 
 \section{Treasury-measure bridges}\label{sec:bridge}
 
@@ -269,6 +285,44 @@ at-risk) are translated through the deterministic point map implied by
 The peer regressions and the model configuration are untouched by this step; the
 translation is confined to the fiscal driver.
 
+\section{Quarterly Inflation-at-Risk}\label{sec:infl-q}
+
+The published inflation ``at-risk'' chart is \emph{not} the annual GMD inflation
+model of Table~\ref{tab:models} but a separate \emph{quarterly} model, because the
+policy question --- breaching the Reserve Bank's 1--3\% target band --- is
+inherently quarterly. GMD is annual, so the quarterly track draws its panel from
+DBnomics: the IMF International Financial Statistics for CPI, real and nominal
+GDP, unemployment and interest rates; the Bank for International Settlements for
+the real effective exchange rate, real house prices and the credit block; and the
+IMF Primary Commodity Prices series for world Brent crude. The country panel is
+the same 18 economies, trimmed to those with clean quarterly coverage; the
+inflation sample starts in 1990 (the first New Zealand inflation-target regime).
+
+The estimator, quantile grid, non-crossing rearrangement and skew-$t$ smoothing
+are exactly as for the annual models above. The specification is
+\[
+\text{target } \mathrm{infl\_q}\ (\texttt{agg = mean},\ \text{upper tail}),\qquad
+\bm{x}=\big(\mathrm{infl\_q},\ \text{output gap},\ \mathrm{unemp},\ g^{REER},\
+        \text{real srate},\ \text{oil infl.}\big),
+\]
+where $\mathrm{infl\_q}$ is quarterly year-on-year log CPI inflation (in annual
+percent). Horizons are $h\in\{1,4,8\}$ \emph{quarters} (one quarter, one year, two
+years). Because the target is aggregated with \texttt{agg = mean}, the $h=4$ and
+$h=8$ statistics describe the \emph{average} of year-on-year inflation over the
+forecast window, not inflation in a single terminal quarter --- a distinction that
+matters when reading the date on the chart, which marks the window end.
+
+Against the RBNZ band the chart reports both tail probabilities,
+$\prob(\mathrm{infl}<1\%)$ (undershoot) and $\prob(\mathrm{infl}>3\%)$ (overshoot),
+and their sum, the total probability of being out of band. The New Zealand origin
+row is updated from the latest market and Stats NZ figures; where a
+training-consistent series is unavailable a close substitute is spliced on (the
+real trade-weighted index for the BIS REER, WTI for Brent crude), rebased to match
+the \emph{level} at the overlap join so that only the recent change in the
+substitute is used --- a persistent later divergence between substitute and
+training series is a documented risk. Unlike the annual models, this chart reports
+threshold probabilities without block-bootstrap bands.
+
 %======================================================================
 \part*{Part II --- Output-gap construction}
 \addcontentsline{toc}{section}{Part II --- Output-gap construction}
@@ -295,11 +349,16 @@ c_t \;=\; -\sum_{k=1}^{\infty}\E_t\big[\Delta y_{t+k}-\mathbb{E}\,\Delta y\big].
 KMW operationalise this from an AR($p$) fit to the \emph{growth rate}
 $\Delta y_t$ under a high \emph{signal-to-noise ratio} $\delta$ --- the share of
 output-growth variance attributable to the trend --- which delivers a gap with
-the intuitive amplitude and reliability properties they document. In the
-reference configuration $\delta$ is chosen automatically (the data-driven
-``maximum-amplitude'' selection), with dynamic demeaning and the iterative
-Beveridge--Nelson refinement. The resulting cycle $c_t$ (in percent) is the
-\emph{GDP-only output gap}.
+the intuitive amplitude and reliability properties they document. The reference
+configuration fits an AR(12) and selects $\delta$ automatically by the
+\emph{minimum trend-shock-variance} criterion --- a grid search for the first
+local minimum of the estimated variance of the trend innovations (the
+\texttt{delta\_select = 2} option, as distinct from the maximum amplitude-to-noise
+rule) --- with a 40-quarter dynamic demeaning window and the iterative
+Beveridge--Nelson refinement. If the dynamic fit fails numerically the code falls
+back to sample-mean demeaning without the iterative refinement and records which
+path was taken. The resulting cycle $c_t$ (in percent) is the \emph{GDP-only
+output gap}.
 
 \subsection{Potential output and potential growth}
 Potential output is the level implied by removing the gap,
@@ -316,9 +375,11 @@ percentage change,
 
 GDP is revised for years after first release, so the \emph{recent} end of any
 GDP-based gap is its least reliable part. The unemployment rate, by contrast, is
-essentially not revised. The unemployment-implied gap exploits the historical
-relationship between the two to estimate where the recent GDP gap is likely to
-settle once GDP is revised.
+essentially not revised. The unemployment-implied gap uses the historical
+relationship between the two to anchor the recent end on the revision-robust
+unemployment signal, so as to reduce the composite's sensitivity to subsequent
+GDP revisions; the documented in-sample fit supports this robustness role rather
+than a claim to predict the eventual revised gap directly.
 
 \paragraph{NAIRU and the unemployment gap.}
 A slow structural NAIRU $u^\ast_t$ is extracted as a Hodrick--Prescott trend of
