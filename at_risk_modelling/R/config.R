@@ -201,7 +201,7 @@ MODELS_Q <- list(
     # planned enrichment (need 2-3 more DBnomics series confirmed/broadcast).
     label = "Inflation-at-Risk (quarterly)", unit = "CPI inflation, % ann.",
     target = "infl_q", agg = "mean", tail = "upper",
-    predictors = c("infl_q", "output_gap", "unemp", "g_reer_q", "real_srate",
+    predictors = c("infl_q", "output_gap", "g_reer_q", "real_srate",
                    "oil_infl_q"),
     threshold = 3, threshold_label = "P(inflation > 3%)",
     # RBNZ target band: report the probability of breaching EITHER edge of 1-3%
