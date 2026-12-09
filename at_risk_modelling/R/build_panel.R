@@ -45,17 +45,28 @@ build_derived <- function(dt) {
 #' Add the h-ahead target column `y_lead` for a given model spec.
 #'   agg = "mean"  -> mean of target over t+1 .. t+h  (flows: growth, inflation)
 #'   agg = "level" -> target value at t+h             (stocks: deficit, debt)
+#' The lead is formed on a DENSE iso x year grid, so a row-shift always maps to the
+#' exact calendar year t+h even when a country's panel has a gap year (a gap then
+#' yields a missing outcome, which make_model_table drops, rather than silently
+#' pulling the wrong year and defeating the t+h <= cutoff cap).
 add_target_lead <- function(d, target, h, agg = c("mean", "level")) {
   agg <- match.arg(agg)
   d <- data.table::copy(d)
+  grid <- data.table::CJ(iso = unique(d$iso),
+                         year = seq.int(min(d$year), max(d$year)))
+  dd <- merge(grid, d[, c("iso", "year", target), with = FALSE],
+              by = c("iso", "year"), all.x = TRUE)
+  data.table::setorder(dd, iso, year)
   if (agg == "level") {
-    d[, y_lead := data.table::shift(get(target), h, type = "lead"), by = iso]
+    dd[, y_lead := data.table::shift(get(target), h, type = "lead"), by = iso]
   } else {
-    # mean of leads 1..h
+    # mean of leads 1..h (NA if any lead in the window is missing)
     leads <- lapply(seq_len(h), function(k)
-      d[, data.table::shift(get(target), k, type = "lead"), by = iso]$V1)
-    d[, y_lead := Reduce(`+`, leads) / h]
+      dd[, data.table::shift(get(target), k, type = "lead"), by = iso]$V1)
+    dd[, y_lead := Reduce(`+`, leads) / h]
   }
+  d <- merge(d, dd[, .(iso, year, y_lead)], by = c("iso", "year"), all.x = TRUE)
+  data.table::setorder(d, iso, year)
   d
 }
 
@@ -111,6 +122,10 @@ apply_fiscal_override <- function(dt, path = FISCAL_OVERRIDE_CSV,
     stop("nz_fiscal_latest.csv must have a `year` column.", call. = FALSE)
   u <- u[!is.na(year)]
   if (!nrow(u)) return(list(dt = dt, last_actual = NA_integer_))
+  if (anyDuplicated(u$year))
+    stop("nz_fiscal_latest.csv has duplicate `year` rows: ",
+         paste(sort(unique(u$year[duplicated(u$year)])), collapse = ", "),
+         ". Keep one row per year.", call. = FALSE)
 
   d <- data.table::copy(data.table::as.data.table(dt))
   level_cols <- intersect(c("rGDP", "nGDP"), names(u))
@@ -144,9 +159,29 @@ apply_fiscal_override <- function(dt, path = FISCAL_OVERRIDE_CSV,
   }
   data.table::setorder(d, iso, year)
 
-  # new NZ-origin cap: latest overridden year with the full fiscal predictor set
-  need <- intersect(c("govdef_GDP", "govdebt_GDP", "rGDP", "nGDP",
-                      "unemp", "infl", "ltrate"), names(u))
-  cy <- if (length(need)) u[stats::complete.cases(u[, ..need]), year] else integer(0)
+  # New NZ-origin cap: the origin may advance beyond the actual cutoff ONLY for a
+  # year where ALL SEVEN fiscal inputs are present AND finite in the override file.
+  # (Intersecting with only the columns present would let a partial override, e.g.
+  # just `year,infl`, advance the origin onto cached IMF/WEO projections.)
+  required <- c("govdef_GDP", "govdebt_GDP", "rGDP", "nGDP", "unemp", "infl", "ltrate")
+  missing_cols <- setdiff(required, names(u))
+  if (length(missing_cols)) {
+    message("Override will NOT advance the NZ origin beyond ", orig_last_actual,
+            ": the file is missing column(s) ", paste(missing_cols, collapse = ", "),
+            ". All of {", paste(required, collapse = ", "),
+            "} are required to advance the origin.")
+    cy <- integer(0)
+  } else {
+    ok <- stats::complete.cases(u[, ..required])
+    cy <- u[ok, year]
+    # Report exactly which inputs block the latest override year, if incomplete.
+    top <- max(u$year)
+    if (!(top %in% cy)) {
+      row <- u[year == top]
+      blk <- required[!vapply(required, function(v) is.finite(row[[v]][1]), logical(1))]
+      message("Override year ", top, " does NOT advance the origin (origin stays <= ",
+              orig_last_actual, "): non-finite input(s) ", paste(blk, collapse = ", "), ".")
+    }
+  }
   list(dt = d, last_actual = if (length(cy)) max(cy) else NA_integer_)
 }

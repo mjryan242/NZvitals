@@ -129,11 +129,19 @@ June fiscal year. In the file right now:
 - 2026 `govdef_GDP` (−2.71) and `govdebt_GDP` (53.85) were derived from the actual
   2026 OBEGAL (−2.36%) and CCND (40.9%); `ltrate` 2026 = 4.8% (RBNZ).
 
+A **`period_basis`** column records each row's basis (`calendar` or `june_year`).
+It is metadata only (the model ignores it) and lets the helper protect non-calendar
+rows. The bridge joins Treasury actuals to GMD by **year label**, and training is
+calendar-year growth, so a June-year origin is a deliberate, minor basis mismatch —
+acceptable for the single origin year, not something to spread across the file.
+
 > The macro helper `R/update_nz_fiscal_latest.R` (optional; needs internet) fills
-> `rGDP`/`nGDP`/`unemp`/`infl` for **complete calendar years**. **Do not run it
-> `--write` while the June-year 2026 row is in place** — it would overwrite the
-> June-year 2025 values and not add 2026. Use it only once you move back to a
-> completed calendar-year origin.
+> `rGDP`/`nGDP`/`unemp`/`infl` for **complete calendar years**. It now **self-guards**:
+> with any `june_year` row present, `--write` refuses to overwrite the live file (its
+> figures are calendar-year and would mix bases) and instead writes a
+> `data/nz_fiscal_latest_candidate.csv` for you to merge by hand. `--candidate` writes
+> that file without touching the live one; `--write --force` overrides the guard (only
+> once you are back on a completed calendar-year origin).
 
 ---
 
@@ -142,8 +150,9 @@ June fiscal year. In the file right now:
 1. Refresh `R/data/deficit_data.csv` (OBEGAL) and `data/treasury_fiscal_numbers.csv`
    (CCND) when Treasury publishes a new year.
 2. Macro — for a completed calendar year, `Rscript R/update_nz_fiscal_latest.R
-   --write`. To advance mid-year, enter year-ended-June macro by hand (and don't run
-   the helper `--write`, per the warning above).
+   --write`. To advance mid-year, enter year-ended-June macro by hand and mark those
+   rows `june_year`; the helper then refuses a plain `--write` and writes a
+   `_candidate.csv` instead.
 3. `ltrate` — enter the RBNZ 10-year yield for the new year.
 4. `govdef_GDP`, `govdebt_GDP` — derive from the year's OBEGAL/CCND via the printed
    bridges, or take them from a new GMD release.
@@ -151,10 +160,15 @@ June fiscal year. In the file right now:
    year, the bridges look sensible, and the probabilities are plausible.
 6. Send on `outputs/figures/nz_fiscal_deficit_debt_risk.png`.
 
+**Which files you edit vs. which are protected**
+- ✔ **Editable (data):** `R/data/deficit_data.csv`, `data/treasury_fiscal_numbers.csv`,
+  `data/nz_fiscal_latest.csv` (the override, incl. `period_basis`).
+- ✘ **Protected (code & frozen model):** everything under `R/` *except* `R/data/`, and
+  all of `data/cache/`.
+
 **Do / don't**
 - ✔ Keep the two Treasury source files and their column headers intact.
 - ✔ Enter `govdef_GDP` with its sign (deficit = negative), on the GMD scale.
-- ✘ Don't edit `R/` pipeline files or `data/cache/` (the frozen model).
-- ✘ Don't run the calendar macro helper `--write` while the June-year 2026 rows stand.
+- ✔ Mark mid-year rows `june_year` in `period_basis`; keep completed calendar rows `calendar`.
 - ✘ Don't delete the pre-filled earlier years (they anchor the GDP splice and the
   bridge overlap).

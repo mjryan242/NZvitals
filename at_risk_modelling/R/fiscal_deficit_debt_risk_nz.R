@@ -90,8 +90,17 @@ load_ccnd <- function(path = CCND_CSV) {
   if (length(j) != 1L)
     stop("Could not uniquely locate the 'Core Crown Net Debt' column in ", basename(path))
   yr   <- suppressWarnings(as.integer(raw[[2]]))
-  ccnd <- suppressWarnings(as.numeric(raw[[j]])) * 100   # fraction of GDP -> percent
-  out  <- data.table::data.table(year = yr, ccnd = ccnd)[is.finite(year) & is.finite(ccnd)]
+  frac <- suppressWarnings(as.numeric(raw[[j]]))
+  keep <- is.finite(yr) & is.finite(frac)
+  if (sum(keep) < 6L)
+    stop("Only ", sum(keep), " usable CCND rows parsed from ", basename(path), ".")
+  if (max(abs(frac[keep])) > 2)
+    stop("CCND values in ", basename(path), " look like percent, not a fraction of GDP",
+         " (max |value| = ", round(max(abs(frac[keep])), 3), "); expected fractions, e.g. 0.409.")
+  out  <- data.table::data.table(year = yr[keep], ccnd = frac[keep] * 100)  # fraction -> percent
+  if (anyDuplicated(out$year))
+    stop("Duplicate year rows in ", basename(path), ": ",
+         paste(sort(unique(out$year[duplicated(out$year)])), collapse = ", "))
   data.table::setorder(out, year)
   out[]
 }
@@ -106,8 +115,15 @@ fit_debt_bridge <- function(d, ccnd = load_ccnd(), last_actual = LAST_ACTUAL_YEA
   br  <- br[is.finite(gross) & is.finite(ccnd)]
   if (nrow(br) < 6L) stop("Too few overlapping years (", nrow(br), ") to fit the CCND bridge.")
   fit <- stats::lm(ccnd ~ gross, data = br)
-  list(a = unname(coef(fit)[1]), b = unname(coef(fit)[2]),
-       sigma = summary(fit)$sigma, n = nrow(br),
+  a <- unname(coef(fit)[1]); b <- unname(coef(fit)[2]); sig <- summary(fit)$sigma
+  if (!is.finite(b) || b <= 0)
+    stop("CCND bridge slope is non-positive (b = ", round(b, 3),
+         "); expected CCND to rise with GMD gross debt. Check the overlap.", call. = FALSE)
+  if (!is.finite(sig) || sig <= 0)
+    stop("CCND bridge residual sd is not positive; the overlap has no spread.", call. = FALSE)
+  if (length(unique(br$year)) < 8L)
+    warning("CCND bridge fit on only ", length(unique(br$year)), " overlap years.")
+  list(a = a, b = b, sigma = sig, n = nrow(br),
        xbar = mean(br$gross), Sxx = sum((br$gross - mean(br$gross))^2),
        r2 = summary(fit)$r.squared, years = range(br$year),
        gross_range = range(br$gross), data = br)
@@ -164,15 +180,31 @@ OBEGAL_LABEL <- "Total Crown OBEGAL"
 #' (two header rows, footnote-marked year labels, Windows-1252 encoding).
 load_obegal <- function(path = OBEGAL_CSV) {
   if (!file.exists(path)) stop("Deficit-measures file not found: ", path)
-  raw <- data.table::fread(path, header = FALSE, fill = TRUE,
-                           colClasses = "character", encoding = "Latin-1")
+  # Source is Windows-1252 (footnote markers / smart punctuation). Transcode
+  # explicitly to UTF-8 so non-ASCII cells cannot corrupt the parse (cp1252 and
+  # latin1 differ over 0x80-0x9F, e.g. en-dashes and curly quotes).
+  lines <- tryCatch(iconv(readLines(path, warn = FALSE), from = "WINDOWS-1252", to = "UTF-8"),
+                    error = function(e) readLines(path, warn = FALSE))
+  raw <- data.table::fread(text = paste(lines, collapse = "\n"), header = FALSE,
+                           fill = TRUE, colClasses = "character")
+  if (nrow(raw) < 3L) stop("Deficit-measures file has too few rows: ", basename(path))
   hdr <- trimws(as.character(unlist(raw[2])))
   j <- which(hdr == "Total Crown OBEGAL")
   if (length(j) != 1L)
     stop("Could not uniquely locate the 'Total Crown OBEGAL' column in ", basename(path))
-  yr <- suppressWarnings(as.integer(substr(gsub("[^0-9]", "", raw[[2]]), 1, 4)))
-  ob <- suppressWarnings(as.numeric(raw[[j]])) * 100     # fraction of GDP -> percent
-  out <- data.table::data.table(year = yr, obegal = ob)[is.finite(year) & is.finite(obegal)]
+  yr   <- suppressWarnings(as.integer(substr(gsub("[^0-9]", "", raw[[2]]), 1, 4)))
+  frac <- suppressWarnings(as.numeric(raw[[j]]))
+  keep <- is.finite(yr) & is.finite(frac)
+  if (sum(keep) < 10L)
+    stop("Only ", sum(keep), " usable OBEGAL rows parsed from ", basename(path),
+         " -- check it is the Treasury fractions export.")
+  if (max(abs(frac[keep])) > 0.5)
+    stop("OBEGAL values in ", basename(path), " look like percent, not a fraction of GDP",
+         " (max |value| = ", round(max(abs(frac[keep])), 3), "); expected fractions, e.g. -0.024.")
+  out <- data.table::data.table(year = yr[keep], obegal = frac[keep] * 100)  # fraction -> percent
+  if (anyDuplicated(out$year))
+    stop("Duplicate year rows in ", basename(path), ": ",
+         paste(sort(unique(out$year[duplicated(out$year)])), collapse = ", "))
   data.table::setorder(out, year)
   out[]
 }
@@ -186,8 +218,15 @@ fit_deficit_bridge <- function(d, obegal = load_obegal(), last_actual = LAST_ACT
   br  <- br[is.finite(govdef) & is.finite(obegal)]
   if (nrow(br) < 6L) stop("Too few overlapping years (", nrow(br), ") to fit the OBEGAL bridge.")
   fit <- stats::lm(obegal ~ govdef, data = br)
-  list(a = unname(coef(fit)[1]), b = unname(coef(fit)[2]),
-       sigma = summary(fit)$sigma, n = nrow(br),
+  a <- unname(coef(fit)[1]); b <- unname(coef(fit)[2]); sig <- summary(fit)$sigma
+  if (!is.finite(b) || b <= 0)
+    stop("OBEGAL bridge slope is non-positive (b = ", round(b, 3),
+         "); expected OBEGAL to rise with the GMD balance. Check the overlap.", call. = FALSE)
+  if (!is.finite(sig) || sig <= 0)
+    stop("OBEGAL bridge residual sd is not positive; the overlap has no spread.", call. = FALSE)
+  if (length(unique(br$year)) < 8L)
+    warning("OBEGAL bridge fit on only ", length(unique(br$year)), " overlap years.")
+  list(a = a, b = b, sigma = sig, n = nrow(br),
        xbar = mean(br$govdef), Sxx = sum((br$govdef - mean(br$govdef))^2),
        r2 = summary(fit)$r.squared, years = range(br$year),
        govdef_range = range(br$govdef), data = br)
@@ -235,9 +274,14 @@ apply_obegal_bridge <- function(r, br, threshold = 0) {
   r
 }
 
-#' Build the annual panel from the cached GMD release, after overlaying the
-#' optional NZ manual override (data/nz_fiscal_latest.csv) so the forecast origin
-#' can advance ahead of the cached release.
+#' Build the annual panel from the cached GMD release. Returns TWO derived panels:
+#'   $train : cache-only (NO override) -- used for model TRAINING and the bridge
+#'            fits, so the peer panel and NZ's in-sample rows stay frozen on the
+#'            pinned GMD release.
+#'   $full  : with the optional NZ manual override (data/nz_fiscal_latest.csv)
+#'            overlaid -- used ONLY to read the NZ forecast-origin row, so the
+#'            origin can advance ahead of the cached release without altering
+#'            anything in the training sample or the bridge overlap.
 load_panel <- function() {
   for (f in c("config", "data_load", "build_panel", "estimate_qr",
               "fit_skewt", "forecast", "plots"))
@@ -248,22 +292,23 @@ load_panel <- function() {
     new_cap <- max(NZ_LAST_ACTUAL_YEAR, ov$last_actual)
     assign("NZ_LAST_ACTUAL_YEAR", new_cap, envir = globalenv())
     if (ov$last_actual > LAST_ACTUAL_YEAR)
-      message("Manual override advances the NZ fiscal origin to ", ov$last_actual,
-              " (training still capped at ", LAST_ACTUAL_YEAR, ").")
+      message("Manual override advances the NZ fiscal ORIGIN to ", ov$last_actual,
+              " (training and bridges stay frozen on the cache, capped at ",
+              LAST_ACTUAL_YEAR, ").")
   }
-  build_derived(ov$dt)
+  list(train = build_derived(raw), full = build_derived(ov$dt))
 }
 
 #' Run the deficit & debt at-risk models over horizons 1..4. When `bridge` is
 #' supplied, the debt model's reported levels + threshold probability are mapped
 #' from GMD gross debt to Core Crown Net Debt (see apply_ccnd_bridge).
-run_deficit_debt <- function(d, bridge = NULL, obegal_bridge = NULL,
+run_deficit_debt <- function(d_train, d_origin, bridge = NULL, obegal_bridge = NULL,
                              horizons = CFG$horizons, do_boot = TRUE) {
   keys <- c("deficit", "debt")
   res <- list()
   for (mk in keys) for (h in horizons) {
     message("  ", MODELS[[mk]]$label, "  h=", h, " ...")
-    r <- run_model(d, mk, h, do_boot = do_boot)
+    r <- run_model(d_train, mk, h, do_boot = do_boot, origin_data = d_origin)
     if (mk == "debt" && !is.null(bridge)) r <- apply_ccnd_bridge(r, bridge)
     if (mk == "deficit" && !is.null(obegal_bridge)) r <- apply_obegal_bridge(r, obegal_bridge)
     res[[paste(mk, h, sep = "_h")]] <- r
@@ -329,19 +374,22 @@ if (sys.nframe() == 0L) {
   do_boot <- !("--quick" %in% commandArgs(trailingOnly = TRUE))
 
   message("Loading annual panel from the cached GMD release ...")
-  d <- load_panel()
+  lp      <- load_panel()
+  d_train <- lp$train      # cache-only: training + bridge overlap (frozen)
+  d_full  <- lp$full       # override overlaid: forecast origin only
 
-  inp <- origin_inputs(d)
+  inp <- origin_inputs(d_full)
   cat(sprintf("\nForecast origin (NZ, last actual year <= %d): %d\n",
               NZ_LAST_ACTUAL_YEAR, inp$year))
   cat("NZ inputs at the origin that drive the models (update these to advance it):\n")
   print(inp$values, row.names = FALSE)
 
-  # Treasury-measure bridges fit on the actual overlap (<= LAST_ACTUAL_YEAR).
+  # Treasury-measure bridges fit on the CACHE actual overlap (<= LAST_ACTUAL_YEAR),
+  # so the bridge coefficients never move with a manual NZ override.
   ccnd  <- load_ccnd()
-  brdg  <- fit_debt_bridge(d, ccnd)
+  brdg  <- fit_debt_bridge(d_train, ccnd)
   obeg  <- load_obegal()
-  obrdg <- fit_deficit_bridge(d, obeg)
+  obrdg <- fit_deficit_bridge(d_train, obeg)
   o_ccnd <- ccnd[year == inp$year, ccnd]; o_ob <- obeg[year == inp$year, obegal]
   cat(sprintf("\nCCND bridge   (Core Crown Net Debt ~ GMD gross debt, %d-%d, n=%d):\n",
               brdg$years[1], brdg$years[2], brdg$n))
@@ -358,25 +406,36 @@ if (sys.nframe() == 0L) {
               obegal_govdef_equiv(0, obrdg), inp$year,
               if (length(o_ob)) sprintf("%.1f", o_ob) else "NA"))
 
-  message("\nFitting deficit & debt models, h = 1..4 ...")
-  s <- run_deficit_debt(d, bridge = brdg, obegal_bridge = obrdg, do_boot = do_boot)
+  message("\nFitting deficit & debt models, h = 1..4 (train on cache, forecast at the override origin) ...")
+  s <- run_deficit_debt(d_train, d_full, bridge = brdg, obegal_bridge = obrdg, do_boot = do_boot)
 
   out <- s[, .(model, label, horizon = paste0("t+", horizon), forecast_year,
                median = round(median, 2),
-               at_risk_95 = round(at_risk, 2),
+               worst_case = round(at_risk, 2),
                band = ifelse(is.na(at_risk_lo), "-",
                              sprintf("[%.1f, %.1f]", at_risk_lo, at_risk_hi)),
                threshold_label, probability = sprintf("%.0f%%", 100 * threshold_prob))]
   cat("\nNZ deficit & debt risk, 1-4 years ahead:\n")
   print(out, row.names = FALSE)
+  cat("\n  median / worst_case / band are Treasury-measure LEVELS, point-mapped through the\n",
+      "  bridge (deterministic). worst_case is the adverse tail: the LOW OBEGAL (worst\n",
+      "  operating balance) for the deficit model, the HIGH net debt for CCND; band is its\n",
+      "  90% block-bootstrap interval. probability carries BOTH the forecast and the\n",
+      "  bridge-prediction uncertainty, so it is not a simple function of the level.\n", sep = "")
 
   dir.create(dirname(CFG$out_table), showWarnings = FALSE, recursive = TRUE)
+  # Column note: *_level columns are point-mapped Treasury-measure LEVELS (the
+  # bridge is applied deterministically); threshold_prob instead carries the
+  # bridge PREDICTION uncertainty as well as the forecast uncertainty. worst_case
+  # is the adverse tail (low OBEGAL / high CCND); worst_case_lo/hi is its 90%
+  # block-bootstrap interval. skewt_ok flags a clean density fit.
   fwrite(s[, .(model, label, unit, horizon, origin_year, forecast_year,
-               median = round(median, 3), at_risk_95 = round(at_risk, 3),
-               at_risk_lo = round(at_risk_lo, 3), at_risk_hi = round(at_risk_hi, 3),
+               median_level = round(median, 3), worst_case_level = round(at_risk, 3),
+               worst_case_lo = round(at_risk_lo, 3), worst_case_hi = round(at_risk_hi, 3),
                threshold, threshold_label, threshold_prob = round(threshold_prob, 4),
                ccnd_gross_threshold = round(ccnd_gross_threshold, 2),
-               obegal_govdef_threshold = round(obegal_govdef_threshold, 2))],
+               obegal_govdef_threshold = round(obegal_govdef_threshold, 2),
+               skewt_ok)],
          CFG$out_table)
   fwrite(inp$values, CFG$out_inputs)
 

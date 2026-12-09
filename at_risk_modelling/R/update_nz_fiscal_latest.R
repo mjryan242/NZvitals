@@ -58,7 +58,8 @@ FISCAL_COLS <- c("year","govdef_GDP","govdebt_GDP","rGDP","nGDP","unemp","infl",
 
 #' Pull the three Stats NZ series and aggregate to complete calendar years.
 fetch_fiscal_statsnz <- function(refresh = FALSE) {
-  gdp_url  <- statsnz_resolve(verbose = FALSE)$gdp
+  gdp_ds   <- .statsnz_resolve_dataset("gdp")   # GDP-only: never blocked by the migration release
+  gdp_url  <- gdp_ds$url
   gdp_path <- .statsnz_cache_csv(gdp_url, refresh = refresh)
   gq <- .statsnz_extract(gdp_path, c(REF_RGDP, REF_NGDP))
 
@@ -109,9 +110,20 @@ merge_into_override <- function(annual, path) {
     if (is.finite(row$infl))  cur[year == y, infl  := row$infl]
     if (is.finite(row$unemp)) cur[year == y, unemp := row$unemp]
   }
-  setcolorder(cur, FISCAL_COLS)
+  extra <- setdiff(names(cur), FISCAL_COLS)          # keep period_basis etc.
+  setcolorder(cur, c(FISCAL_COLS, extra))
   setorder(cur, year)
   cur[]
+}
+
+#' TRUE if the override file flags any row as a non-calendar period basis
+#' (e.g. year-ended-June), via an optional `period_basis` column.
+.has_noncalendar_rows <- function(path) {
+  if (!file.exists(path)) return(FALSE)
+  cur <- data.table::fread(path)
+  if (!"period_basis" %in% names(cur)) return(FALSE)
+  pb <- tolower(trimws(as.character(cur$period_basis)))
+  any(!(pb %in% c("", "calendar", "na")) & !is.na(pb))
 }
 
 if (sys.nframe() == 0L) {
@@ -121,10 +133,13 @@ if (sys.nframe() == 0L) {
          "Run from inside the econ_vitals project.", call. = FALSE)
   setwd(root)
   source(file.path("R", "statsnz_download.R"))
-  args    <- commandArgs(trailingOnly = TRUE)
-  refresh <- "--refresh" %in% args
-  do_write<- "--write"   %in% args
-  path    <- FISCAL_CSV_REL
+  args     <- commandArgs(trailingOnly = TRUE)
+  refresh  <- "--refresh"   %in% args
+  do_write <- "--write"     %in% args
+  do_cand  <- "--candidate" %in% args
+  force    <- "--force"     %in% args
+  path     <- FISCAL_CSV_REL
+  cand_path<- sub("\\.csv$", "_candidate.csv", path)
 
   message("Resolving & downloading Stats NZ GDP and CPI release CSVs ...")
   f <- fetch_fiscal_statsnz(refresh = refresh)
@@ -137,11 +152,27 @@ if (sys.nframe() == 0L) {
   cat("\nResulting data/nz_fiscal_latest.csv (rGDP/nGDP/infl/unemp filled; other columns kept):\n")
   print(merged, row.names = FALSE)
 
-  if (do_write) {
+  # These Stats NZ aggregates are CALENDAR-year. If the live override holds
+  # non-calendar rows (e.g. a year-ended-June origin), overwriting them would
+  # silently mix period bases, so refuse --write and divert to a candidate file.
+  noncal <- .has_noncalendar_rows(path)
+
+  if (do_cand || (do_write && noncal && !force)) {
+    cand <- data.table::copy(merged)
+    if ("period_basis" %in% names(cand)) cand[, period_basis := "calendar"]
+    data.table::fwrite(cand, cand_path)
+    if (do_write && noncal && !force) {
+      cat("\nThe live override contains non-calendar (e.g. year-ended-June) rows.\n",
+          "Refusing to overwrite it with calendar-year Stats NZ data (that would mix bases).\n", sep = "")
+    }
+    cat("Wrote the calendar-year CANDIDATE to ", cand_path, ".\n",
+        "Review it and merge the rows you want by hand, or re-run with --write --force to overwrite the live file.\n", sep = "")
+  } else if (do_write) {
     data.table::fwrite(merged, path)
     cat("\nWrote", path, "\n")
     cat("Still fill by hand for each year: govdef_GDP, govdebt_GDP, ltrate.\n")
   } else {
-    cat("\n(dry run — nothing written. Re-run with --write to update ", path, ".)\n", sep = "")
+    cat("\n(dry run — nothing written. Re-run with --write to update ", path,
+        ", or --candidate to write ", cand_path, ".)\n", sep = "")
   }
 }

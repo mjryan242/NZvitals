@@ -67,7 +67,12 @@ GDP_GROUP_FALLBACK <- "Series, GDP(P), Chain volume, Seasonally adjusted, Total"
 STATSNZ_DATASETS <- list(
   labour = list(pattern = "/assets/[^\"']*Labour-market-statistics[^\"']*/Download-data/[^\"']*\\.zip",  archive = TRUE),
   retail = list(pattern = "/assets/[^\"']*Retail-trade-survey[^\"']*/Download-data/[^\"']*\\.zip",        archive = TRUE),
-  cpi    = list(pattern = "/assets/[^\"']*Consumers-price-index[^\"']*tradeables-and-non-tradeables\\.csv", archive = FALSE))
+  cpi    = list(pattern = "/assets/[^\"']*Consumers-price-index[^\"']*tradeables-and-non-tradeables\\.csv", archive = FALSE),
+  # GDP as a standalone dataset so a GDP-only consumer (the fiscal macro helper)
+  # never depends on resolving the unrelated migration release.
+  gdp    = list(pattern = "/assets/[^\"']*Gross-domestic-product[^\"']*/Download-data/[^\"']*gross-domestic-product[^\"']*\\.csv",
+                archive = FALSE,
+                exclude = c("visualisation", "regional", "current-price", "supplementary")))
 
 # Series we keep, by theme. ref = Series_reference (the only thing we filter on);
 # member = regex for the CSV inside the release ZIP (NA for a direct-CSV dataset);
@@ -253,6 +258,8 @@ statsnz_net_migration <- function(refresh = FALSE, url = NULL) {
   if (is.null(spec)) stop("Unknown dataset: ", key)
   html <- .statsnz_index()
   hits <- unique(regmatches(html, gregexpr(spec$pattern, html, perl = TRUE))[[1]])
+  if (!is.null(spec$exclude))
+    for (ex in spec$exclude) hits <- hits[!grepl(ex, hits, ignore.case = TRUE)]
   if (!length(hits)) stop("Could not resolve dataset '", key, "' on the index page.")
   u <- hits[1]
   m <- regmatches(u, regexpr("/Uploads/[^/]+/([^/]+)/Download-data", u, perl = TRUE))

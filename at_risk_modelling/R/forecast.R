@@ -18,11 +18,16 @@
 }
 
 #' Run one model at one horizon, looking the spec up in MODELS.
+#' `origin_data` (default `d`) supplies the NZ forecast-origin row; pass a different
+#' panel to train on `d` (e.g. cache-only, frozen) while conditioning the forecast
+#' on an override-derived origin. See run_model_spec.
 run_model <- function(d, model_key, h,
                       estimator = PRIMARY_ESTIMATOR,
-                      taus = TAUS, boot_R = BOOT_R, do_boot = TRUE) {
+                      taus = TAUS, boot_R = BOOT_R, do_boot = TRUE,
+                      origin_data = d) {
   run_model_spec(d, MODELS[[model_key]], model_key, h,
-                 estimator = estimator, taus = taus, boot_R = boot_R, do_boot = do_boot)
+                 estimator = estimator, taus = taus, boot_R = boot_R, do_boot = do_boot,
+                 origin_data = origin_data)
 }
 
 #' Run one model at one horizon from an explicit spec `m` (list with label,
@@ -30,14 +35,15 @@ run_model <- function(d, model_key, h,
 #' prob_dir). Returns a list of tidy results.
 run_model_spec <- function(d, m, model_key, h,
                            estimator = PRIMARY_ESTIMATOR,
-                           taus = TAUS, boot_R = BOOT_R, do_boot = TRUE) {
-  tab <- make_model_table(d, m, h)
+                           taus = TAUS, boot_R = BOOT_R, do_boot = TRUE,
+                           origin_data = d) {
+  tab <- make_model_table(d, m, h)        # TRAINING panel (frozen when d is cache-only)
   efun <- .estimator_fun(estimator)
 
   fit_panel <- efun(tab, "y_lead", m$predictors, taus)
   fit_nz    <- qr_nz(tab, "y_lead", m$predictors, taus)
 
-  org <- nz_forecast_origin(d, m)
+  org <- nz_forecast_origin(origin_data, m)   # forecast origin (may be override-derived)
   pq_panel <- as.numeric(predict_quantiles(fit_panel, org))
   pq_nz     <- as.numeric(predict_quantiles(fit_nz, org))
   pq_panel <- rearrange_quantiles(pq_panel)
@@ -46,6 +52,11 @@ run_model_spec <- function(d, m, model_key, h,
   st_panel <- fit_skewt(taus, pq_panel, fit_probs = SKEWT_FIT_PROBS)
   st_nz    <- tryCatch(fit_skewt(taus, pq_nz, fit_probs = SKEWT_FIT_PROBS),
                        error = function(e) NULL)
+  # Surface an unusable headline fit instead of silently reporting its parameters.
+  skewt_ok <- isTRUE(st_panel$converged) && is.finite(st_panel$sse) && st_panel$sse < 1e6
+  if (!skewt_ok)
+    warning(sprintf("skew-t fit for %s h=%d did not converge cleanly (sse=%.3g); interpret with care.",
+                    model_key, h, st_panel$sse))
 
   tail_alpha <- if (m$tail == "lower") 0.05 else 0.95
   # Threshold-probability direction: defaults to the tail, but can be set
@@ -54,15 +65,25 @@ run_model_spec <- function(d, m, model_key, h,
   prob_dir <- if (!is.null(m$prob_dir)) m$prob_dir else if (m$tail == "lower") "below" else "above"
   prob_fun <- if (prob_dir == "below") prob_below else prob_above
 
-  # Block-bootstrap bands for the headline at-risk quantile (panel estimator)
+  # Block-bootstrap bands for the headline at-risk quantile. Bootstrap the SAME
+  # statistic that is published (the at-risk quantile of the fitted skew-t
+  # density), not the raw QR quantile column, so the band and the point estimate
+  # refer to one object. Each replication is rearranged and re-smoothed.
   boot_ci <- c(NA_real_, NA_real_)
   if (do_boot) {
     fit_fun <- function(dboot) efun(dboot, "y_lead", m$predictors, taus)
     bb <- block_bootstrap_nz(tab, fit_fun, org, taus,
                              R = boot_R, block = BOOT_BLOCK)
     if (nrow(bb) > 10) {
-      ti <- which.min(abs(taus - tail_alpha))
-      boot_ci <- stats::quantile(bb[, ti], c(0.05, 0.95), na.rm = TRUE)
+      stat_r <- apply(bb, 1L, function(q) {
+        qr <- rearrange_quantiles(as.numeric(q))
+        st <- tryCatch(fit_skewt(taus, qr, fit_probs = SKEWT_FIT_PROBS),
+                       error = function(e) NULL)
+        if (is.null(st) || !isTRUE(st$converged)) NA_real_ else at_risk(tail_alpha, st$params)
+      })
+      stat_r <- stat_r[is.finite(stat_r)]
+      if (length(stat_r) > 10L)
+        boot_ci <- stats::quantile(stat_r, c(0.05, 0.95), na.rm = TRUE)
     }
   }
 
@@ -88,7 +109,8 @@ run_model_spec <- function(d, m, model_key, h,
     median = at_risk(0.50, st_panel$params),
     nz_only_at_risk = if (!is.null(st_nz)) at_risk(tail_alpha, st_nz$params) else NA_real_,
     threshold = m$threshold, threshold_label = m$threshold_label,
-    threshold_prob = prob_fun(m$threshold, st_panel$params))
+    threshold_prob = prob_fun(m$threshold, st_panel$params),
+    skewt_sse = st_panel$sse, skewt_ok = skewt_ok)
 
   coef_by_tau <- NULL
   if (estimator == "canay") {
