@@ -129,6 +129,18 @@ Writes `outputs/figures/nz_inflation_at_risk_web.png` (and `.svg`) and
 `outputs/tables/nz_inflation_at_risk_web.csv`. It prints the probabilities for the
 1-quarter / 1-year / 2-year horizons — sanity-check them, then send on the PNG.
 
+> **What the horizons mean.** Each probability is for the **average of annual CPI
+> inflation over the next *h* quarters** (the model target is `agg="mean"`), not a
+> single endpoint quarter. The chart and CSV label them accordingly ("Avg. next 4
+> qtrs", "Avg. next 8 qtrs"); the CSV `window_end` is the last quarter in the average.
+>
+> **Substitute market series.** `reer` is trained on the **BIS real effective exchange
+> rate** and `oil` on **Brent**, but the quarterly updates come from the **RBNZ real
+> TWI** and **FRED WTI**. The helper chain-splices each by a single ratio at the latest
+> overlap, so only the **level** matches at the join — relative moves of the substitute
+> can diverge from the trained series. The helper warns if the recent level ratio
+> drifts; treat a drift warning as a reason to check recent quarters carefully.
+
 ---
 
 ## Each-quarter checklist

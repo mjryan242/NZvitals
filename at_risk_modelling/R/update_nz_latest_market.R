@@ -123,16 +123,31 @@ cur <- fread(CSV)
 cur[, t := year * 4L + (quarter - 1L)]
 last_t <- max(cur$t)
 
-splice_factor <- function(col_cur, col_raw) {
+# NOTE ON SUBSTITUTE SERIES: `reer` is trained on the BIS real effective exchange
+# rate and `oil` on Brent, but the live updates come from the RBNZ real TWI and
+# FRED WTI respectively. They are chain-spliced by a SINGLE multiplicative ratio
+# at the latest overlap quarter, so only the LEVEL matches at the join -- relative
+# moves of the substitute can diverge from what the trained series would show.
+# The checks below reject a one-point anchor and warn when the level ratio drifts.
+splice_factor <- function(col_cur, col_raw, label) {
   cc <- cur[!is.na(get(col_cur)), .(t, cv = as.numeric(get(col_cur)))]
   rr <- mkt[!is.na(get(col_raw)), .(t, rv = get(col_raw))]
   ov <- merge(cc, rr, by = "t")
-  if (!nrow(ov)) stop("No overlap to splice ", col_raw, call. = FALSE)
+  if (nrow(ov) < 4L)
+    stop("Only ", nrow(ov), " overlap quarter(s) to splice ", label,
+         " (need >= 4 so the rebasing anchor is not a single-point fluke).", call. = FALSE)
   a <- ov[which.max(t)]
-  list(factor = a$cv / a$rv, at = cur[t == a$t, sprintf("%dQ%d", year, quarter)])
+  tail_ov <- ov[order(-t)][seq_len(min(8L, .N))]      # recent level-ratio stability
+  rr_ratio <- range(tail_ov$cv / tail_ov$rv)
+  drift <- 100 * (rr_ratio[2] / rr_ratio[1] - 1)
+  if (drift > 5)
+    warning(sprintf("%s splice ratio drifts %.1f%% over the last %d overlap quarters; ",
+                    label, drift, nrow(tail_ov)),
+            "the substitute tracks the trained series only loosely -- interpret recent moves with care.")
+  list(factor = a$cv / a$rv, at = cur[t == a$t, sprintf("%dQ%d", year, quarter)], drift = drift)
 }
-fr <- splice_factor("reer", "rtwi")
-fo <- splice_factor("oil",  "wti")
+fr <- splice_factor("reer", "rtwi", "real TWI -> BIS REER")
+fo <- splice_factor("oil",  "wti",  "WTI -> Brent")
 
 mkt[, reer := round(rtwi * fr$factor, 3)]
 mkt[, oil  := round(wti  * fo$factor, 4)]
@@ -140,8 +155,9 @@ mkt[, oil  := round(wti  * fo$factor, 4)]
 # --- report -----------------------------------------------------------------
 cat("project root : ", .root, "\n", sep = "")
 cat("nz_latest ends: ", cur[t == last_t, sprintf("%dQ%d", year, quarter)], "\n", sep = "")
-cat(sprintf("reer spliced onto %s (x%.5f); oil spliced onto %s (x%.5f)\n\n",
-            fr$at, fr$factor, fo$at, fo$factor))
+cat(sprintf("reer spliced onto %s (x%.5f, recent ratio drift %.1f%%); oil spliced onto %s (x%.5f, drift %.1f%%)\n",
+            fr$at, fr$factor, fr$drift, fo$at, fo$factor, fo$drift))
+cat("  (reer<-RBNZ real TWI stands in for BIS REER; oil<-FRED WTI for Brent; only the LEVEL is matched at the join.)\n\n")
 
 # sanity: helper's spliced value at the anchor should equal the file's value
 chk <- merge(cur[, .(t, year, quarter, reer, oil)],

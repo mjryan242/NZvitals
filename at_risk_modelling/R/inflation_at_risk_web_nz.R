@@ -46,7 +46,10 @@ get_inflation_risk <- function() {
 }
 
 make_snapshot <- function(r) {
-  hz <- c(`1` = "1 quarter ahead", `4` = "1 year ahead", `8` = "2 years ahead")
+  # The target is agg="mean": each probability is for the AVERAGE of annual CPI
+  # inflation over the next h quarters, NOT a single endpoint quarter. Label the
+  # windows so the averaging is explicit.
+  hz <- c(`1` = "Next quarter", `4` = "Avg. next 4 qtrs (~1yr)", `8` = "Avg. next 8 qtrs (~2yr)")
   d <- rbind(
     data.table(horizon = hz[as.character(r$horizon_q)], tail = "Below 1% (downside)", p = r$p_below),
     data.table(horizon = hz[as.character(r$horizon_q)], tail = "Above 3% (upside)",   p = r$p_above))
@@ -65,9 +68,9 @@ make_snapshot <- function(r) {
     scale_y_continuous(labels = function(x) paste0(round(x * 100), "%"),
                        limits = c(0, max(d$p) * 1.18), expand = expansion(mult = c(0, 0))) +
     labs(title = "New Zealand inflation at risk",
-         subtitle = sprintf("Probability annual CPI inflation is outside the 1-3%% band (forecast origin %s)",
+         subtitle = sprintf("Probability the AVERAGE of annual CPI inflation over the horizon is outside the 1-3%% band (forecast origin %s)",
                             origin),
-         caption = sprintf("Horizons %s. Source: Authors' Inflation-at-Risk model (panel FE quantile regression + skew-t density).", fy),
+         caption = sprintf("Each bar is the window mean of annual CPI inflation (not a single endpoint quarter); window end %s. Source: Authors' Inflation-at-Risk model (panel FE quantile regression + skew-t density).", fy),
          x = NULL, y = "Probability", fill = NULL) +
     theme_minimal(base_size = 13) +
     theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
@@ -108,7 +111,10 @@ if (sys.nframe() == 0L) {
   r <- get_inflation_risk()
   cat("NZ inflation-at-risk (real model):\n"); print(r, row.names = FALSE)
   dir.create(dirname(CFG$out_table), showWarnings = FALSE, recursive = TRUE)
-  fwrite(r[, .(horizon_q, origin, forecast = sapply(forecast_dec, .qlab),
+  # target = mean of annual CPI inflation over t+1..t+horizon_q (agg="mean");
+  # `window_end` is the last quarter in that average, not the only quarter.
+  fwrite(r[, .(horizon_q, basis = "mean of annual CPI inflation over next horizon_q quarters",
+               origin, window_end = sapply(forecast_dec, .qlab),
                p_below_1pct = round(p_below, 4), p_above_3pct = round(p_above, 4))],
          CFG$out_table)
   p <- make_snapshot(r)
