@@ -1,0 +1,9 @@
+model,label,unit,horizon,origin_year,forecast_year,median,at_risk_95,at_risk_lo,at_risk_hi,threshold,threshold_label,threshold_prob,ccnd_gross_threshold,obegal_govdef_threshold
+debt,Debt-at-Risk,"Core Crown Net Debt, % GDP",1,2026,2027,40.471,47.445,,,40,P(Core Crown Net Debt < 40% GDP),0.448,52.9,
+debt,Debt-at-Risk,"Core Crown Net Debt, % GDP",2,2026,2028,39.84,52.903,,,40,P(Core Crown Net Debt < 40% GDP),0.5026,52.9,
+debt,Debt-at-Risk,"Core Crown Net Debt, % GDP",3,2026,2029,38.633,56.043,,,40,P(Core Crown Net Debt < 40% GDP),0.5566,52.9,
+debt,Debt-at-Risk,"Core Crown Net Debt, % GDP",4,2026,2030,38.189,58.186,,,40,P(Core Crown Net Debt < 40% GDP),0.5653,52.9,
+deficit,Deficit-at-Risk,"Total Crown OBEGAL, % GDP",1,2026,2027,-1.672,-4.785,,,0,P(Total Crown OBEGAL > 0% GDP),0.2111,,-0.01
+deficit,Deficit-at-Risk,"Total Crown OBEGAL, % GDP",2,2026,2028,-1.245,-5.111,,,0,P(Total Crown OBEGAL > 0% GDP),0.3012,,-0.01
+deficit,Deficit-at-Risk,"Total Crown OBEGAL, % GDP",3,2026,2029,-0.975,-4.96,,,0,P(Total Crown OBEGAL > 0% GDP),0.3443,,-0.01
+deficit,Deficit-at-Risk,"Total Crown OBEGAL, % GDP",4,2026,2030,-0.937,-4.991,,,0,P(Total Crown OBEGAL > 0% GDP),0.3564,,-0.01
