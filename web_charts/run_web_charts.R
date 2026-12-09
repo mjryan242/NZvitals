@@ -96,9 +96,11 @@ CFG <- list(
 
 .sg_idx_env <- new.env(parent = emptyenv())
 .sg_index <- function(refresh = FALSE) {
-  if (is.null(.sg_idx_env$html) || refresh)
+  if (is.null(.sg_idx_env$html) || refresh) {
+    .sg_idx_env$err <- NULL
     .sg_idx_env$html <- tryCatch(.sg_decode(.sg_text(paste0(CFG$host, CFG$index_path))),
-                                 error = function(e) "")
+                                 error = function(e) { .sg_idx_env$err <- conditionMessage(e); "" })
+  }
   .sg_idx_env$html
 }
 
@@ -114,8 +116,33 @@ CFG <- list(
   html <- .sg_index()
   hits <- unique(regmatches(html, gregexpr(spec$pattern, html, perl = TRUE))[[1]])
   for (ex in spec$exclude) hits <- hits[!grepl(ex, hits, ignore.case = TRUE)]
-  if (!length(hits)) stop("Could not resolve '", key, "' on the Stats NZ index page.")
+  if (!length(hits)) {
+    err <- .sg_idx_env$err   # surface the underlying fetch failure, not an empty page
+    stop("Could not resolve '", key, "' on the Stats NZ index page",
+         if (!is.null(err)) paste0(" (index fetch failed: ", err, ")")
+         else " (index fetched but the pattern did not match -- the page layout may have changed)",
+         ".", call. = FALSE)
+  }
   list(url = paste0(CFG$host, hits[1]), archive = isTRUE(spec$archive), member = spec$member)
+}
+
+# --- source manifest: which release/vintage each series actually came from ----
+# Persisted so a run is auditable even on a warm (cache-hit) run, and so a
+# deliberate offline mode could pin a known vintage by cache_file + md5.
+.sg_manifest_env <- new.env(parent = emptyenv())
+.sg_record_source <- function(key, ref, url, path) {
+  .sg_manifest_env$rows[[key]] <- data.table::data.table(
+    series = key, series_reference = ref, release_url = url,
+    cache_file = basename(path), resolved_at = as.character(Sys.time()),
+    bytes = file.size(path), md5 = tools::md5sum(path)[[1]])
+}
+.sg_write_manifest <- function() {
+  rows <- .sg_manifest_env$rows
+  if (length(rows)) {
+    mf <- file.path(CFG$cache_dir, "_source_manifest.csv")
+    data.table::fwrite(data.table::rbindlist(rows, fill = TRUE), mf)
+    cat("Source manifest written: ", mf, "\n", sep = "")
+  }
 }
 
 # Reuse newest existing cache file matching a stem when a fresh download fails.
@@ -129,10 +156,15 @@ CFG <- list(
   stem <- sub("\\.csv$", "", basename(url))
   dest <- file.path(CFG$cache_dir, sprintf("%s_%s.csv", stem, format(Sys.Date())))
   if (file.exists(dest) && !refresh) return(dest)
-  ok <- tryCatch({ r <- req_perform(.sg_req(url), path = dest); resp_status(r) == 200L },
+  # Download to a temp file and publish the dated cache only on success, so a
+  # failed refresh never truncates or clobbers a good same-day file.
+  tmp <- tempfile(tmpdir = CFG$cache_dir, fileext = ".csv.part")
+  ok <- tryCatch({ r <- req_perform(.sg_req(url), path = tmp)
+                   resp_status(r) == 200L && file.exists(tmp) && file.size(tmp) > 0L },
                  error = function(e) FALSE)
+  if (ok) { if (file.exists(dest)) unlink(dest); ok <- isTRUE(file.rename(tmp, dest)) }
+  if (file.exists(tmp)) unlink(tmp)
   if (!ok) {
-    if (file.exists(dest)) unlink(dest)
     fb <- .sg_newest_cache(stem, "csv")
     if (!is.na(fb)) { message("Download failed; using cached ", basename(fb)); return(fb) }
     stop("Download failed and no cache for: ", url)
@@ -145,10 +177,15 @@ CFG <- list(
   stem <- sub("\\.zip$", "", basename(url))
   zipf <- file.path(CFG$cache_dir, sprintf("%s_%s.zip", stem, format(Sys.Date())))
   if (!file.exists(zipf) || refresh) {
-    ok <- tryCatch({ r <- req_perform(.sg_req(url), path = zipf); resp_status(r) == 200L },
+    # Download to a temp file, verify it is a real archive, then publish atomically.
+    tmp <- tempfile(tmpdir = CFG$cache_dir, fileext = ".zip.part")
+    ok <- tryCatch({ r <- req_perform(.sg_req(url), path = tmp)
+                     resp_status(r) == 200L && file.exists(tmp) && file.size(tmp) > 0L &&
+                       nrow(utils::unzip(tmp, list = TRUE)) > 0L },
                    error = function(e) FALSE)
+    if (ok) { if (file.exists(zipf)) unlink(zipf); ok <- isTRUE(file.rename(tmp, zipf)) }
+    if (file.exists(tmp)) unlink(tmp)
     if (!ok) {
-      if (file.exists(zipf)) unlink(zipf)
       fb <- .sg_newest_cache(stem, "zip")
       if (is.na(fb)) stop("ZIP download failed and no cache for: ", url)
       message("ZIP download failed; using cached ", basename(fb)); zipf <- fb
@@ -168,6 +205,7 @@ CFG <- list(
   r <- .sg_resolve(key)
   path <- if (r$archive) .sg_cache_member(r$url, r$member, refresh)
           else           .sg_cache_csv(r$url, refresh)
+  .sg_record_source(key, ref, r$url, path)
   raw <- fread(path, select = c("Series_reference", "Period", "Data_value", "STATUS"))
   d <- raw[Series_reference == ref]
   if (!nrow(d)) stop("Series_reference ", ref, " not found in ", basename(path))
@@ -196,12 +234,18 @@ CFG <- list(
   n <- length(y100); gap <- rep(NA_real_, n); ok <- which(is.finite(y100))
   ys <- y100[min(ok):max(ok)]
   env <- new.env(); sys.source(CFG$bnf_path, envir = env)
+  method <- "dynamic-demean + iterative BN (delta_select=2)"
   cyc <- tryCatch(as.numeric(env$bnf(as.vector(ys), delta_select = 2, demean = "dm",
                    iterative = 100, dynamic_bands = FALSE, adjusted_bands = FALSE,
                    window = 40, ib = TRUE)$cycle),
-                  error = function(e) as.numeric(env$bnf(as.vector(ys), delta_select = 2,
-                   demean = "sm", iterative = 0, dynamic_bands = FALSE, ib = TRUE)$cycle))
-  gap[min(ok):max(ok)] <- cyc; gap
+                  error = function(e) {
+                    method <<- "sample-mean demean, non-iterative (FALLBACK)"
+                    as.numeric(env$bnf(as.vector(ys), delta_select = 2,
+                     demean = "sm", iterative = 0, dynamic_bands = FALSE, ib = TRUE)$cycle)
+                  })
+  gap[min(ok):max(ok)] <- cyc
+  attr(gap, "bn_method") <- method
+  gap
 }
 
 # ===========================================================================
@@ -216,11 +260,21 @@ build_series <- function(refresh = FALSE) {
 
   d <- merge(gdp[, .(date, rgdp = value)], unr[, .(date, u = value)], by = "date", all = TRUE)
   setorder(d, date)
+  # Densify to a full quarterly grid so the row-shift leads/MAs below align to
+  # calendar quarters even if a quarter were missing from both source series.
+  all_q <- seq(min(d$date), max(d$date), by = "quarter")
+  if (length(all_q) != nrow(d)) {
+    warning("Quarterly date grid had gap(s); densifying to a complete quarterly index.")
+    d <- merge(data.table(date = all_q), d, by = "date", all.x = TRUE)
+    setorder(d, date)
+  }
   d[, year := as.integer(format(date, "%Y"))]
 
-  # BN gap on current GDP
+  # BN gap on current GDP (record which demeaning actually succeeded)
   d[, y100 := 100 * log(rgdp)]
-  d[, gap_bn := .gap_bn(y100)]
+  g_bn <- .gap_bn(d$y100)
+  d[, gap_bn := as.numeric(g_bn)]
+  bn_method <- attr(g_bn, "bn_method")
 
   # HP-trend NAIRU and unemployment gap
   d[, nairu := .hp_trend(u, CFG$nairu_lambda)]
@@ -232,6 +286,9 @@ build_series <- function(refresh = FALSE) {
   corr_at <- function(k) { x <- shift(s$ugap, -k); ok <- is.finite(s$bn_ma) & is.finite(x)
     if (sum(ok) < 30L) NA_real_ else cor(s$bn_ma[ok], x[ok]) }
   ks <- 0:CFG$max_lead; cc <- vapply(ks, corr_at, numeric(1))
+  if (all(!is.finite(cc)))
+    stop("Okun mapping: no usable lead (too little overlap of the smoothed BN gap and the ",
+         "unemployment gap since ", CFG$start_year, ").", call. = FALSE)
   klead <- ks[which.min(cc)]                       # gap leads unemployment by klead
   dd <- copy(d); dd[, Xk := shift(ugap, -klead)]
   fit <- stats::lm(bn_ma ~ Xk, data = dd[year >= CFG$start_year & is.finite(bn_ma) & is.finite(Xk)])
@@ -247,7 +304,11 @@ build_series <- function(refresh = FALSE) {
   # carry the implied gap forward across any terminal gap (2-qtr unemployment lead)
   imp <- d$implied
   lastok <- suppressWarnings(max(which(is.finite(imp))))
-  if (is.finite(lastok) && lastok < length(imp)) imp[(lastok + 1):length(imp)] <- imp[lastok]
+  carry_n <- 0L
+  if (is.finite(lastok) && lastok < length(imp)) {
+    imp[(lastok + 1):length(imp)] <- imp[lastok]
+    carry_n <- length(imp) - lastok
+  }
   j   <- anchor_idx - seq_len(nrow(d))                 # quarters before the anchor (>=0 = history)
   K   <- CFG$blend_quarters; rho <- CFG$blend_decay
   w   <- ifelse(j <= 0, 1, ifelse(j >= K, 0, (rho^j - rho^K) / (1 - rho^K)))
@@ -264,6 +325,7 @@ build_series <- function(refresh = FALSE) {
                          corr = cc[which.min(cc)], nairu_now = tail(d[is.finite(nairu), nairu], 1),
                          blend_anchor = anchor_date, blend_cutoff = d$date[cutoff_idx],
                          blend_K = K, blend_rho = rho,
+                         bn_method = bn_method, carry_n = carry_n,
                          impl_carried = (is.finite(lastok) && lastok < anchor_idx))
   d[]
 }
@@ -318,10 +380,15 @@ make_plot <- function(d) {
 #' quarters of each complete calendar year; annual-average % change year on year.
 build_potential_annual <- function(d) {
   a <- d[is.finite(rgdp) & is.finite(gap_bn),
-         .(date, year, pot_level = rgdp * exp(-gap_bn / 100))]
-  ann <- a[, .(n = .N, pot_avg = mean(pot_level)), by = year][n == 4L]
+         .(date, year, q = (as.integer(format(date, "%m")) - 1L) %/% 3L,
+           pot_level = rgdp * exp(-gap_bn / 100))]
+  # Keep only calendar years with four DISTINCT quarters (a complete annual average).
+  ann <- a[, .(nq = data.table::uniqueN(q), pot_avg = mean(pot_level)), by = year][nq == 4L]
   setorder(ann, year)
   ann[, growth := 100 * (pot_avg / shift(pot_avg) - 1)]
+  # Year-over-year growth only across CONSECUTIVE calendar years, so a dropped
+  # (incomplete) year cannot be silently compared to a non-adjacent base.
+  ann[shift(year) != year - 1L, growth := NA_real_]
   ann[is.finite(growth)]
 }
 
@@ -364,6 +431,7 @@ save_chart <- function(plot, base) {
 # ===========================================================================
 build_output_gap_web_chart <- function(refresh = FALSE) {
   d <- build_series(refresh = refresh)
+  .sg_write_manifest()                     # record the source vintages actually used
   f <- attr(d, "fit")
   cat(sprintf("\nOkun mapping (since %d): BN gap(%dq MA) = %.3f %+0.3f * (u − NAIRU)_{t+%d}\n",
               CFG$start_year, CFG$gap_smooth, f$coef[1], f$coef[2], f$lead))
@@ -376,8 +444,10 @@ build_output_gap_web_chart <- function(refresh = FALSE) {
 
   cat(sprintf("\nComposite blend: BN through %s, then %d-qtr exponential handoff (rho = %.2f) to the implied gap.\n",
               .yq(f$blend_cutoff), f$blend_K, f$blend_rho))
+  cat(sprintf("  BN method : %s\n", f$bn_method))
   if (isTRUE(f$impl_carried))
-    cat("  (Final quarter's implied value carried forward one quarter: 2-qtr unemployment lead.)\n")
+    cat(sprintf("  (Implied gap carried forward %d quarter(s) past the last unemployment obs; lead = %d qtr.)\n",
+                f$carry_n, f$lead))
   wtab <- d[date > f$blend_cutoff & is.finite(blended), .(quarter = .yq(date),
              weight_on_implied = round(w_impl, 3), gap_bn = round(gap_bn, 2),
              implied = round(imp_use, 2), composite = round(blended, 2))]
@@ -386,8 +456,11 @@ build_output_gap_web_chart <- function(refresh = FALSE) {
   cat(sprintf("  Latest composite gap : %+.2f%% (%s)\n", latest_blend$blended, as.character(latest_blend$date)))
 
   if (!dir.exists(dirname(CFG$out_table))) dir.create(dirname(CFG$out_table), recursive = TRUE)
+  # implied      = raw unemployment-implied gap (NA past the last unemployment obs)
+  # implied_used = the value actually fed into the blend (carried forward over any terminal gap)
   data.table::fwrite(d[date >= CFG$plot_from,
                        .(date, gap_bn = round(gap_bn, 4), implied = round(implied, 4),
+                         implied_used = round(imp_use, 4),
                          weight_on_implied = round(w_impl, 4), composite = round(blended, 4))],
                      CFG$out_table)
 
@@ -418,15 +491,17 @@ build_output_gap_web_chart <- function(refresh = FALSE) {
 # Find this script's own folder, whether launched via `Rscript run_web_charts.R`
 # or `source("run_web_charts.R")` in an interactive R / RStudio session.
 .this_script_dir <- function() {
-  # 1. Rscript / R CMD BATCH: --file=... on the command line
-  f <- grep("^--file=", commandArgs(FALSE), value = TRUE)
-  if (length(f)) return(dirname(normalizePath(sub("^--file=", "", f[1]), mustWork = FALSE)))
-  # 2. source("..."): the sourced path is stashed in a parent frame's `ofile`
+  # 1. source("..."): THIS file's own path is stashed in a parent frame's `ofile`.
+  #    Check it BEFORE --file so that when a wrapper sources this script, we anchor
+  #    to this file's folder, not the outer launcher's.
   for (i in rev(seq_len(sys.nframe()))) {
     of <- get0("ofile", envir = sys.frame(i), inherits = FALSE)
     if (!is.null(of) && is.character(of))
       return(dirname(normalizePath(of, mustWork = FALSE)))
   }
+  # 2. Rscript / R CMD BATCH run directly: --file=... on the command line
+  f <- grep("^--file=", commandArgs(FALSE), value = TRUE)
+  if (length(f)) return(dirname(normalizePath(sub("^--file=", "", f[1]), mustWork = FALSE)))
   # 3. RStudio "Source" button
   of <- tryCatch(rstudioapi::getSourceEditorContext()$path, error = function(e) NULL)
   if (!is.null(of) && nzchar(of)) return(dirname(normalizePath(of, mustWork = FALSE)))

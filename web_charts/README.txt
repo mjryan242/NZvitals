@@ -12,6 +12,11 @@ Files
 
 Created at run time (inside this folder):
   data/cache/statsnz/   Downloaded Stats NZ CSV/ZIP releases (cached).
+  data/cache/statsnz/_source_manifest.csv
+                        Which release each series came from this run: series,
+                        Series_reference, release URL, cached file, timestamp,
+                        bytes and md5. Lets you audit a warm (cache-hit) run and
+                        pin a known vintage for a deliberate offline re-run.
   outputs/figures/      Charts: SVG (vector) + PNG (high-res).
   outputs/tables/       The underlying numbers as CSV.
 
@@ -52,6 +57,15 @@ How to run
 Notes
 -----
   * Re-running the same day reuses the cached download; use --refresh to re-pull.
-  * If a download fails, the script falls back to the newest cached copy.
+  * LIVE-INDEX DEPENDENCY: even a warm (cache-hit) run first fetches the Stats NZ
+    index page to resolve the current release URLs. If that fetch fails the script
+    reports the underlying error (it does not silently treat the page as empty) and
+    then falls back to the newest cached release file. Downloads are written to a
+    temp file and validated before replacing the dated cache, so a failed refresh
+    never truncates a good cached copy.
+  * The output-gap CSV carries both the raw unemployment-implied gap (`implied`,
+    blank past the last unemployment observation) and the value actually blended in
+    (`implied_used`, carried forward over any terminal gap). The console reports the
+    BN method used (dynamic-demean, or the sample-mean fallback) and the Okun lead.
   * All settings (sample start, NAIRU lambda, blend window, colours, y-axis,
     chart titles) live in the CFG list near the top of run_web_charts.R.
