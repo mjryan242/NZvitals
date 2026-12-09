@@ -450,9 +450,13 @@ predictive distribution, quantile by quantile. How to read them:
         comparable. The \texttt{SD} column is the predictor's standard deviation
         in the training panel; $|\hat\beta(\tau)|\times\mathrm{SD}$ measures the
         effect of a one-standard-deviation move and ranks economic importance.
-  \item These are point estimates. Sampling uncertainty on the headline statistic
-        is given by the within-country block bootstrap (Part~I); per-coefficient
-        standard errors are not reported here.
+  \item \textbf{Significance.} $^{**}$ and $^{*}$ mark slopes significant at the
+        5\% and 10\% levels (two-sided): a coefficient is starred when zero lies
+        outside the corresponding percentile interval of a within-country block
+        bootstrap ($R=500$, 4-year blocks) of the Canay estimator --- the same
+        resampling scheme used for the headline bands (Part~I). Sampling
+        uncertainty on the published at-risk statistic itself is the block
+        bootstrap described there.
 \end{itemize}
 
 \input{methodology_appendix_tables}
