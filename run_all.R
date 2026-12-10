@@ -14,15 +14,25 @@
 #   Rscript run_all.R --quick    # skip the fiscal bootstrap (fast, no bands)
 #   Rscript run_all.R --no-web   # skip the web charts (offline)
 #   Rscript run_all.R --no-pdf   # skip the PDF recompile
+#   Rscript run_all.R --refresh  # DATA-UPDATE mode: only the probabilities
+#
+# --refresh runs ONLY stages 1 (fiscal, --quick) and 2 (inflation) -- the two
+# stages whose outputs move when a new NZ data vintage advances the forecast
+# origin. Under the frozen-peer-panel design the estimated objects (panel QR
+# coefficients, skew-t shape, bridges) do not change, so the appendix (4),
+# Shapley attribution (5), web charts (3) and PDF (6) are skipped. It implies
+# --quick, so the bootstrap bands (worst_case_lo/hi) are NOT refreshed -- the
+# point levels and the headline probabilities are. Use the full run for bands.
 #
 # This re-runs the models on the FROZEN data already in the repo. Refreshing the
 # NZ data vintage (origin rows, caches) is a separate RA step -- see README.md,
 # at_risk_modelling/FISCAL_INSTRUCTIONS.md and at_risk_modelling/INSTRUCTIONS.md.
 # ===========================================================================
-args   <- commandArgs(trailingOnly = TRUE)
-quick  <- "--quick"  %in% args
-do_web <- !("--no-web" %in% args)
-do_pdf <- !("--no-pdf" %in% args)
+args    <- commandArgs(trailingOnly = TRUE)
+refresh <- "--refresh" %in% args
+quick   <- refresh || "--quick" %in% args          # --refresh implies --quick
+do_web  <- !refresh && !("--no-web" %in% args)     # --refresh skips the web charts
+do_pdf  <- !refresh && !("--no-pdf" %in% args)     # --refresh skips the PDF
 
 root <- normalizePath(getwd(), winslash = "/", mustWork = TRUE)
 if (!dir.exists(file.path(root, "at_risk_modelling")))
@@ -53,6 +63,10 @@ run <- function(label, wd, script, sargs = character(), optional = FALSE, soft =
 
 t0 <- Sys.time()
 
+if (refresh)
+  cat("\n==========  REFRESH MODE: stages 1 (fiscal, --quick) + 2 (inflation) only  ==========\n",
+      "          point levels and probabilities update; bootstrap bands are not refreshed.\n", sep = "")
+
 run("1/6 Fiscal at-risk", bundle,
     file.path(bundle, "R", "fiscal_deficit_debt_risk_nz.R"),
     if (quick) "--quick" else character())
@@ -64,14 +78,20 @@ if (do_web) {
   run("3/6 Output-gap / potential-growth web charts", web,
       file.path(web, "run_web_charts.R"), optional = TRUE, soft = TRUE)
 } else {
-  cat("\n################  3/6 Web charts: skipped (--no-web)  ################\n")
+  cat(sprintf("\n################  3/6 Web charts: skipped (%s)  ################\n",
+              if (refresh) "--refresh" else "--no-web"))
 }
 
-run("4/6 Methodology coefficient appendix", root,
-    file.path(root, "make_coef_appendix.R"), "methodology_appendix_tables.tex")
+if (!refresh) {
+  run("4/6 Methodology coefficient appendix", root,
+      file.path(root, "make_coef_appendix.R"), "methodology_appendix_tables.tex")
 
-run("5/6 Fiscal risk attribution (Shapley)", root,
-    file.path(root, "fiscal_risk_attribution.R"))
+  run("5/6 Fiscal risk attribution (Shapley)", root,
+      file.path(root, "fiscal_risk_attribution.R"))
+} else {
+  cat("\n################  4/6 Coefficient appendix: skipped (--refresh)  ################\n")
+  cat(  "################  5/6 Shapley attribution: skipped (--refresh)  ################\n")
+}
 
 # 6. Methodology PDF (optional; needs a TeX distribution)
 if (do_pdf) {
@@ -86,7 +106,8 @@ if (do_pdf) {
       suppressWarnings(file.remove(file.path(root, paste0("NZvitals_methodology.", ext))))
     cat("-- PDF recompiled\n")
   } else cat("-- skipped: pdflatex not found (install TeX, or re-run with --no-pdf)\n")
-} else cat("\n################  6/6 PDF: skipped (--no-pdf)  ################\n")
+} else cat(sprintf("\n################  6/6 PDF: skipped (%s)  ################\n",
+                   if (refresh) "--refresh" else "--no-pdf"))
 
 cat(sprintf("\n========  run_all.R finished in %.1f min  ========\n",
             as.numeric(difftime(Sys.time(), t0, units = "mins"))))

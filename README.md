@@ -28,9 +28,16 @@ rewrites the committed outputs. Useful flags:
 
 | Flag | Effect |
 |------|--------|
+| `--refresh` | **Data-update mode.** Runs only the fiscal (`--quick`) and inflation stages — the outputs that move when a new NZ vintage advances the origin. Skips the appendix, Shapley attribution, web charts and PDF. Point levels and probabilities update; the bootstrap bands do not. |
 | `--quick` | Skip the fiscal bootstrap bands (fast). |
 | `--no-web` | Skip the web charts (fully offline). |
 | `--no-pdf` | Skip the LaTeX recompile. |
+
+When a new NZ data vintage is released, the one-command update is:
+
+```sh
+Rscript run_all.R --refresh
+```
 
 The individual scripts can also be run on their own; the two root scripts
 auto-locate the `at_risk_modelling/` bundle, so `Rscript make_coef_appendix.R`
@@ -60,4 +67,6 @@ advances. Updating that origin (new quarter/year of NZ actuals) is a separate,
 documented step — see `at_risk_modelling/INSTRUCTIONS.md` (quarterly inflation /
 growth) and `at_risk_modelling/FISCAL_INSTRUCTIONS.md` (fiscal). The Stats NZ API
 key, if used, is read from the `Stats API` environment variable and is never
-stored in the repo. After updating, re-run `run_all.R` to regenerate the outputs.
+stored in the repo. After updating the origin rows, run `Rscript run_all.R --refresh`
+to regenerate the probabilities (or the full `run_all.R` to also refresh the
+bootstrap bands and the methodology artefacts).
