@@ -9,7 +9,7 @@
 #   5. Fiscal risk attribution (Shapley)      -> fiscal_risk_attribution.csv
 #   6. Methodology PDF (if pdflatex present)  -> NZvitals_methodology.pdf
 #
-# Usage (run from the repository root):
+# Usage (locates the repo from its own path -- any working directory is fine):
 #   Rscript run_all.R            # everything (full bootstrap bands; stages 1,4 are slow)
 #   Rscript run_all.R --quick    # skip the fiscal bootstrap (fast, no bands)
 #   Rscript run_all.R --no-web   # skip the web charts (offline)
@@ -34,9 +34,31 @@ quick   <- refresh || "--quick" %in% args          # --refresh implies --quick
 do_web  <- !refresh && !("--no-web" %in% args)     # --refresh skips the web charts
 do_pdf  <- !refresh && !("--no-pdf" %in% args)     # --refresh skips the PDF
 
-root <- normalizePath(getwd(), winslash = "/", mustWork = TRUE)
+# Resolve the repo root (the folder containing at_risk_modelling/) from the
+# script's OWN location, so it works no matter the current directory -- launched
+# via `Rscript run_all.R` (--file=), source()'d, or RStudio's Source button. Falls
+# back to the working directory for a line-by-line interactive paste.
+.find_root <- function() {
+  a <- commandArgs(FALSE)                                   # 1. Rscript run_all.R
+  f <- grep("^--file=", a, value = TRUE)
+  if (length(f)) return(dirname(normalizePath(sub("^--file=", "", f[length(f)]), winslash = "/")))
+  for (i in seq_len(sys.nframe())) {                        # 2. source("run_all.R")
+    of <- sys.frame(i)$ofile
+    if (!is.null(of) && nzchar(of)) return(dirname(normalizePath(of, winslash = "/")))
+  }
+  if (requireNamespace("rstudioapi", quietly = TRUE) &&     # 3. RStudio Source button
+      isTRUE(tryCatch(rstudioapi::isAvailable(), error = function(e) FALSE))) {
+    p <- tryCatch(rstudioapi::getSourceEditorContext()$path, error = function(e) "")
+    if (length(p) && nzchar(p)) return(dirname(normalizePath(p, winslash = "/")))
+  }
+  normalizePath(getwd(), winslash = "/")                    # 4. interactive fallback
+}
+
+root <- .find_root()
 if (!dir.exists(file.path(root, "at_risk_modelling")))
-  stop("Run this from the repository root (the folder that contains at_risk_modelling/).")
+  stop("Could not find at_risk_modelling/ under '", root, "'.\n",
+       "  Run this from the NZvitals repo (e.g. `Rscript run_all.R` in the repo root),\n",
+       "  or setwd() to the repo root before sourcing run_all.R.")
 bundle <- file.path(root, "at_risk_modelling")
 web    <- file.path(root, "web_charts")
 RS     <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
