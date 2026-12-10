@@ -11,6 +11,16 @@ if (is.na(TEX_OUT)) TEX_OUT <- "coef_appendix.tex"
 # BOOT_R and BOOT_BLOCK come from config.R (sourced below), matching the
 # resampling used for the headline at-risk bands.
 
+# Run from the repo root (beside at_risk_modelling/) or from inside the bundle.
+# Write the output at the invocation directory; read the pipeline + caches from
+# the bundle (the top-level R/ is used when present, e.g. the dev tree).
+invoke_dir <- normalizePath(getwd(), winslash = "/", mustWork = TRUE)
+if (!grepl("^(/|[A-Za-z]:)", TEX_OUT)) TEX_OUT <- file.path(invoke_dir, TEX_OUT)
+if (!file.exists(file.path("R", "config.R"))) {
+  if (file.exists(file.path("at_risk_modelling", "R", "config.R"))) setwd("at_risk_modelling")
+  else stop("Cannot find the model pipeline: run from the repo root or at_risk_modelling/.")
+}
+
 esc <- function(s) {                               # escape LaTeX specials
   s <- gsub("\\\\", "\\\\textbackslash{}", s)
   for (ch in c("_", "%", "&", "#")) s <- gsub(ch, paste0("\\", ch), s, fixed = TRUE)

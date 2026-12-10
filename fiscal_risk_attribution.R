@@ -14,11 +14,19 @@ suppressMessages({ library(data.table); library(quantreg) })
 OUT_CSV <- commandArgs(trailingOnly = TRUE)[1]
 if (is.na(OUT_CSV)) OUT_CSV <- "fiscal_risk_attribution.csv"
 
-root <- getwd()
+# Run from the repo root (beside at_risk_modelling/) or from inside the bundle.
+# Anchor outputs at the invocation directory and stay in the bundle so both R/
+# and data/cache (read later by load_panel) resolve. The top-level R/ is used
+# when present (e.g. the dev tree), otherwise the shipped at_risk_modelling/.
+invoke_dir <- normalizePath(getwd(), winslash = "/", mustWork = TRUE)
+if (!grepl("^(/|[A-Za-z]:)", OUT_CSV)) OUT_CSV <- file.path(invoke_dir, OUT_CSV)
+if (!file.exists(file.path("R", "config.R"))) {
+  if (file.exists(file.path("at_risk_modelling", "R", "config.R"))) setwd("at_risk_modelling")
+  else stop("Cannot find the model pipeline: run from the repo root or at_risk_modelling/.")
+}
 for (f in c("config","data_load","build_panel","estimate_qr","fit_skewt","forecast","plots"))
   source(file.path("R", paste0(f, ".R")))
 source(file.path("R","fiscal_deficit_debt_risk_nz.R"))   # guarded; defines bridges + MC
-setwd(root)
 suppressMessages(try(fixest::setFixest_notes(FALSE), silent = TRUE))
 NSIM_ATTR <- 50000L   # MC size for the (many) Shapley evals; seeded, consistent
 
