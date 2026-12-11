@@ -87,17 +87,17 @@ Predictor & SD & \textbf{$\tau{=}0.05$} & $\tau{=}0.1$ & $\tau{=}0.25$ & $\tau{=
 
 \begin{table}[htbp]
 \centering\small
-\caption{Inflation-at-Risk (quarterly, $h=1$): panel quantile-regression slopes $\hat\beta(\tau)$ by quantile. Frozen cache panel, Canay FE estimator; $n=1357$ over 13 countries. Target: \texttt{CPI inflation, \% ann.}. The adverse tail is the upper tail ($\tau=0.95$); multiply a slope by the predictor's SD to rank economic magnitude. $^{**}$/$^{*}$: significant at 5\%/10\% (block bootstrap).}
+\caption{Inflation-at-Risk (quarterly, $h=1$): panel quantile-regression slopes $\hat\beta(\tau)$ by quantile. Frozen cache panel, Canay FE estimator; $n=1351$ over 13 countries. Target: \texttt{CPI inflation, \% ann.}. The adverse tail is the upper tail ($\tau=0.95$); multiply a slope by the predictor's SD to rank economic magnitude. $^{**}$/$^{*}$: significant at 5\%/10\% (block bootstrap).}
 \label{tab:coef-inflation_q}
 \begin{tabular}{l r r r r r r r r}
 \toprule
 Predictor & SD & $\tau{=}0.05$ & $\tau{=}0.1$ & $\tau{=}0.25$ & $\tau{=}0.5$ & $\tau{=}0.75$ & $\tau{=}0.9$ & \textbf{$\tau{=}0.95$} \\
 \midrule
-\texttt{infl\_q} & 1.56 & 0.712$^{**}$ & 0.739$^{**}$ & 0.78$^{**}$ & 0.837$^{**}$ & 0.863$^{**}$ & 0.859$^{**}$ & \textbf{0.841$^{**}$} \\
-\texttt{output\_gap} & 1.54 & 0.101$^{**}$ & 0.0872$^{**}$ & 0.036 & 0.0149 & 0.00145 & -0.00228 & \textbf{0.022} \\
-\texttt{g\_reer\_q} & 5.95 & -0.00899 & -0.00555 & -0.00461 & -0.00644$^{**}$ & -0.00643 & -0.00564 & \textbf{0.00431} \\
-\texttt{real\_srate} & 2.59 & -0.015 & -0.0118 & -0.011 & -0.014 & -0.0247$^{**}$ & -0.0462$^{**}$ & \textbf{-0.0535$^{**}$} \\
-\texttt{oil\_infl\_q} & 32.2 & 0.00597$^{**}$ & 0.00557$^{**}$ & 0.00472$^{**}$ & 0.00421$^{**}$ & 0.00531$^{**}$ & 0.00784$^{**}$ & \textbf{0.00808$^{**}$} \\
+\texttt{infl\_q} & 1.57 & 0.715$^{**}$ & 0.736$^{**}$ & 0.774$^{**}$ & 0.835$^{**}$ & 0.858$^{**}$ & 0.856$^{**}$ & \textbf{0.823$^{**}$} \\
+\texttt{output\_gap\_l1} & 1.55 & 0.00619 & -0.0117 & -0.0017 & 0.00636 & 0.0193 & 0.0148$^{*}$ & \textbf{0.0436$^{*}$} \\
+\texttt{g\_reer\_q} & 5.94 & -0.0024 & -0.00632 & -0.0054 & -0.00664$^{**}$ & -0.00577 & -0.00645 & \textbf{0.0015} \\
+\texttt{real\_srate} & 2.59 & -0.0184 & -0.0158 & -0.0147 & -0.0165 & -0.0235$^{**}$ & -0.0484$^{**}$ & \textbf{-0.0589$^{**}$} \\
+\texttt{oil\_infl\_q} & 32.3 & 0.00695$^{**}$ & 0.00623$^{**}$ & 0.00487$^{**}$ & 0.00434$^{**}$ & 0.00527$^{**}$ & 0.00734$^{**}$ & \textbf{0.00873$^{**}$} \\
 \bottomrule
 \end{tabular}
 \end{table}

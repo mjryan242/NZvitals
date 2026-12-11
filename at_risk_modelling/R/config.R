@@ -200,8 +200,13 @@ MODELS_Q <- list(
     # pass-through). Inflation expectations (RBNZ 2-yr) and ULC growth remain a
     # planned enrichment (need 2-3 more DBnomics series confirmed/broadcast).
     label = "Inflation-at-Risk (quarterly)", unit = "CPI inflation, % ann.",
-    target = "infl_q", agg = "mean", tail = "upper",
-    predictors = c("infl_q", "output_gap", "g_reer_q", "real_srate",
+    # agg = "level": the h-ahead target is annual CPI inflation in the ENDPOINT
+    # quarter t+h (not a window mean), so each probability is P(inflation misses
+    # the band in that quarter). h=1 is unchanged by this. output_gap enters
+    # LAGGED one quarter (output_gap_l1) so the origin can advance past the latest
+    # GDP release. (growth_q keeps agg = "mean" and the contemporaneous gap.)
+    target = "infl_q", agg = "level", tail = "upper",
+    predictors = c("infl_q", "output_gap_l1", "g_reer_q", "real_srate",
                    "oil_infl_q"),
     threshold = 3, threshold_label = "P(inflation > 3%)",
     # RBNZ target band: report the probability of breaching EITHER edge of 1-3%

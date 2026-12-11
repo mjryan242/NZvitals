@@ -70,6 +70,12 @@ build_derived_q <- function(dt) {
     100 * (lg - .hpfilter(lg))
   }, by = iso]
 
+  # one-quarter-lagged output gap: the IaR predictor. Using last quarter's gap
+  # lets the inflation origin advance one quarter past the latest GDP release
+  # (GDP lags CPI by a quarter), since the gap at the origin no longer needs
+  # current-quarter rGDP. shift(,1L) is a true calendar lag on the dense grid.
+  d[, output_gap_l1 := data.table::shift(output_gap, 1L), by = iso]
+
   # world oil-price inflation (YoY): a single global series broadcast to every
   # country, so the within-country YoY equals the common global change.
   if ("oil" %in% names(d))

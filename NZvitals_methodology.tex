@@ -301,8 +301,8 @@ inflation sample starts in 1990 (the first New Zealand inflation-target regime).
 The estimator, quantile grid, non-crossing rearrangement and skew-$t$ smoothing
 are exactly as for the annual models above. The specification is
 \[
-\text{target } \mathrm{infl\_q}\ (\texttt{agg = mean},\ \text{upper tail}),\qquad
-\bm{x}=\big(\mathrm{infl\_q},\ \text{output gap},\ g^{REER},\
+\text{target } \mathrm{infl\_q}\ (\texttt{agg = level},\ \text{upper tail}),\qquad
+\bm{x}=\big(\mathrm{infl\_q},\ \text{output gap}_{t-1},\ g^{REER},\
         \text{real srate},\ \text{oil infl.}\big),
 \]
 where $\mathrm{infl\_q}$ is quarterly year-on-year log CPI inflation (in annual
@@ -310,11 +310,15 @@ percent). The unemployment rate was dropped from this specification: with the
 output gap already present as the slack measure, the unemployment slope was
 statistically insignificant at every quantile (block bootstrap; see
 Appendix~A) and changed sign across the distribution, so it added noise rather
-than information. Horizons are $h\in\{1,4,8\}$ \emph{quarters} (one quarter, one
-year, two years). Because the target is aggregated with \texttt{agg = mean}, the $h=4$ and
-$h=8$ statistics describe the \emph{average} of year-on-year inflation over the
-forecast window, not inflation in a single terminal quarter --- a distinction that
-matters when reading the date on the chart, which marks the window end.
+than information. The output gap enters \emph{lagged one quarter}
+($\text{output gap}_{t-1}$): because the gap is built from GDP, which is published a
+quarter later than CPI, using last quarter's gap lets the forecast origin advance to
+the most recent quarter for which CPI and the other (non-GDP) predictors are known,
+rather than being held back to the latest GDP release. Horizons are
+$h\in\{1,4,8\}$ \emph{quarters} (one quarter, one year, two years). The target is
+aggregated with \texttt{agg = level}, so each statistic --- including $h=4$ and
+$h=8$ --- is year-on-year inflation in the \emph{single endpoint quarter} $t+h$, not
+an average over the window; the date on the chart is that forecast quarter.
 
 Against the RBNZ band the chart reports both tail probabilities,
 $\prob(\mathrm{infl}<1\%)$ (undershoot) and $\prob(\mathrm{infl}>3\%)$ (overshoot),

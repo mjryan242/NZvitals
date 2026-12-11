@@ -129,10 +129,12 @@ Writes `outputs/figures/nz_inflation_at_risk_web.png` (and `.svg`) and
 `outputs/tables/nz_inflation_at_risk_web.csv`. It prints the probabilities for the
 1-quarter / 1-year / 2-year horizons — sanity-check them, then send on the PNG.
 
-> **What the horizons mean.** Each probability is for the **average of annual CPI
-> inflation over the next *h* quarters** (the model target is `agg="mean"`), not a
-> single endpoint quarter. The chart and CSV label them accordingly ("Avg. next 4
-> qtrs", "Avg. next 8 qtrs"); the CSV `window_end` is the last quarter in the average.
+> **What the horizons mean.** Each probability is for **annual CPI inflation in the
+> single endpoint quarter *t+h*** (the model target is `agg="level"`), not an average
+> over the window. The chart and CSV label them accordingly ("4 qtrs ahead", "8 qtrs
+> ahead"); the CSV `target_quarter` is that forecast quarter. Note `output_gap`
+> enters the model **lagged one quarter** (`output_gap_l1`), which lets the origin
+> advance one quarter past the latest GDP release.
 >
 > **Substitute market series.** `reer` is trained on the **BIS real effective exchange
 > rate** and `oil` on **Brent**, but the quarterly updates come from the **RBNZ real

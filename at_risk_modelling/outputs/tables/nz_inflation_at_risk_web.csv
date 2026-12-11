@@ -1,4 +1,4 @@
-horizon_q,basis,origin,window_end,p_below_1pct,p_above_3pct
-1,mean of annual CPI inflation over next horizon_q quarters,2026Q2,2026Q3,0,0.9323
-4,mean of annual CPI inflation over next horizon_q quarters,2026Q2,2027Q2,0.0062,0.6653
-8,mean of annual CPI inflation over next horizon_q quarters,2026Q2,2028Q2,0.0241,0.5116
+horizon_q,basis,origin,target_quarter,p_below_1pct,p_above_3pct
+1,annual CPI inflation in endpoint quarter t+horizon_q,2026Q2,2026Q3,1e-04,0.9355
+4,annual CPI inflation in endpoint quarter t+horizon_q,2026Q2,2027Q2,0.0416,0.4626
+8,annual CPI inflation in endpoint quarter t+horizon_q,2026Q2,2028Q2,0.0646,0.322
