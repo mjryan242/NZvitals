@@ -70,7 +70,7 @@ make_snapshot <- function(r) {
     labs(title = "New Zealand inflation at risk",
          subtitle = sprintf("Probability annual CPI inflation in the forecast quarter is outside the 1-3%% band (forecast origin %s)",
                             origin),
-         caption = sprintf("Each bar is annual CPI inflation in the endpoint quarter t+h (not a window average); forecast quarters %s. Source: Authors' Inflation-at-Risk model (panel FE quantile regression + skew-t density).", fy),
+         caption = NULL,
          x = NULL, y = "Probability", fill = NULL) +
     theme_minimal(base_size = 13) +
     theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),

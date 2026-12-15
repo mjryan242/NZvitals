@@ -353,7 +353,7 @@ make_plot <- function(s) {
     labs(title = "New Zealand fiscal risk: one to four years ahead",
          subtitle = sprintf("P(Total Crown OBEGAL > 0%% of GDP) and P(Core Crown Net Debt < %g%% of GDP), forecast origin %d",
                             MODELS$debt$threshold, s$origin_year[1]),
-         caption = "Annual panel FE quantile regression (Canay) + skew-t density; Treasury OBEGAL and Core Crown Net Debt via GMD bridges. Source: Authors' at-risk models (GMD peer panel; Treasury).",
+         caption = NULL,
          x = "Forecast year", y = "Probability, %") +
     theme_minimal(base_size = 12) +
     theme(panel.grid.minor = element_blank(), panel.grid.major.x = element_blank(),
